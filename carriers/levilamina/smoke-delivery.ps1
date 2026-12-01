@@ -87,6 +87,11 @@ $lines = @(
     '@echo off'
     '('
     '  ping -n ' + $bootSeconds + ' 127.0.0.1 >nul'
+    # The command goes in twice: the batch cannot see the probe's ENABLED marker, so one
+    # shot could land before the registration exists on a slow boot; a repeat is harmless.
+    '  echo probe-cmd 7 hello'
+    '  ping -n 15 127.0.0.1 >nul'
+    '  echo probe-cmd 7 hello'
     '  ping -n ' + $runSeconds + ' 127.0.0.1 >nul & echo stop'
     ') | "' + $exe + '" > "' + $log + '" 2>&1'
     'set SERVER_EXIT=%ERRORLEVEL%'
@@ -194,6 +199,9 @@ $checks = @(
     @{ Name = 'exactly two chats arrived'; Ok = ($chatCount -eq 2) },
     @{ Name = 'the released subscription never fired'; Ok = ($text -notmatch 'CHAT-DROPPED') },
     @{ Name = 'leave reached the plugin'; Ok = ($text -match "LEAVE name=\[$BotName\]") },
+    @{ Name = 'the command ran'; Ok = ($text -match 'CMD name=\[Console\] count=\[7\] word=\[hello\] player=\[null\]') },
+    @{ Name = 'the command arguments arrived with their types'; Ok = ($text -notmatch 'CMD-ERROR') },
+    @{ Name = 'the reply reached the console'; Ok = ((Get-Content $log -Raw) -match 'CMD-OK') },
     @{ Name = 'server stopped'; Ok = (-not $timedOut -and $serverExit -eq 0) }
 )
 $failed = $false

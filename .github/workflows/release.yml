@@ -16,8 +16,8 @@ env:
   BINDING_IDIOMATIC_REF: a1be1c07e13df334782fa9bfc882e55d1d3eeea3
   BINDING_ABI_REF: a8777c568e8ce3fa8b81d0dee34356041e05bba4
   BINDING_ENDSTONE_REF: 2db761fe7266f71b2fb70aa5c4ce8cb0b20d7b60
-  BINDING_GENERATOR_REF: 351e23ff0be7ac219dc988c5ed85a4a439c93838
-  BINDING_LEVILAMINA_REF: ca8e50978b94829a77368aa44c73125e54b49d8a
+  BINDING_GENERATOR_REF: 99d42e64d8fc716e588b0b3b1763997cb6f4388c
+  BINDING_LEVILAMINA_REF: 7be1067c362b17af4783d7f8f9ae57a3f5556edc
   PLUGIN_ABSTRACTIONS_REF: ff054516b3cdf8c2a00d9046e4ef03d5271d3c10
   ENDSTONE_REF: v0.11.16
   # 垫片对 LeviLamina 编译要有它的导入库，而导入库只有真编一遍才有。
@@ -224,7 +224,8 @@ jobs:
               'Hosihikari.Carrier.LeviLamina.Bootstrap',
               'Hosihikari.Extension.Event.LeviLamina',
               # 没有组件，靠模块初始化器注册；没有别的工程会把它带出来，得自己编。
-              'Hosihikari.Extension.Async.LeviLamina')) {
+              'Hosihikari.Extension.Command',
+              'Hosihikari.Extension.Command.LeviLamina')) {
             dotnet build "$proj\Capabilities\src\$name\$name.csproj" -c Release -o $out -v q --nologo @shared
             if ($LASTEXITCODE -ne 0) { throw "building $name failed" }
           }

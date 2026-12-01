@@ -22,7 +22,9 @@
       "Hosihikari.Extension.Event.dll",
       "Hosihikari.Extension.Event.LeviLamina.dll",
       "Hosihikari.Extension.Async.dll",
-      "Hosihikari.Extension.Async.LeviLamina.dll"
+      "Hosihikari.Extension.Async.LeviLamina.dll",
+      "Hosihikari.Extension.Command.dll",
+      "Hosihikari.Extension.Command.LeviLamina.dll"
     ],
     "components": [
       {
@@ -32,6 +34,10 @@
       {
         "assembly": "Hosihikari.Extension.Event.LeviLamina.dll",
         "type": "Hosihikari.Extension.Event.LeviLamina.EventPublisherComponent"
+      },
+      {
+        "assembly": "Hosihikari.Extension.Command.LeviLamina.dll",
+        "type": "Hosihikari.Extension.Command.LeviLamina.CommandServiceComponent"
       }
     ],
     "bootstrap": {
