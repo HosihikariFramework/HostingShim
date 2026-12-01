@@ -177,7 +177,9 @@ if (Test-Path $exitFile) {
 $rewrite = "REWRITTEN rewrite-me-$mark"
 $chatCount = ([regex]::Matches($text, "(?m)^CHAT name=\[$BotName\]")).Count
 $botText = if (Test-Path $botOut) { Get-Content $botOut -Raw } else { '' }
-$clientTexts = ([regex]::Matches($botText, '(?m)^TEXT ')).Count
+# Only lines carrying this run's mark: the text event also carries system and
+# translated messages, which would otherwise read as extra lines.
+$clientTexts = ([regex]::Matches($botText, "(?m)^TEXT .*$([regex]::Escape($mark))")).Count
 $checks = @(
     @{ Name = 'probe was enabled'; Ok = ($text -match 'ENABLED') },
     @{ Name = 'join reached the plugin'; Ok = ($text -match "JOIN name=\[$BotName\]") },
@@ -188,7 +190,7 @@ $checks = @(
     @{ Name = 'the rewrite came back to the client'; Ok = ($botText -match 'SAW_REWRITE ') },
     @{ Name = 'the cancel reached the carrier'; Ok = ($text -match "CANCELLED msg=\[cancel-me-$mark\]") },
     @{ Name = 'the cancel silenced the broadcast'; Ok = ($botText -match 'SILENCED ') },
-    @{ Name = 'the client saw one line, the rewrite'; Ok = ($clientTexts -eq 1) },
+    @{ Name = 'the rewrite came back exactly once'; Ok = ($clientTexts -eq 1) },
     @{ Name = 'exactly two chats arrived'; Ok = ($chatCount -eq 2) },
     @{ Name = 'the released subscription never fired'; Ok = ($text -notmatch 'CHAT-DROPPED') },
     @{ Name = 'leave reached the plugin'; Ok = ($text -match "LEAVE name=\[$BotName\]") },
