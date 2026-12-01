@@ -13,6 +13,16 @@ namespace Probe;
 ///
 /// 记的是 <see cref="Hosihikari.Extension.Abstractions.IPlayerView"/> 的取值，不是
 /// 原生对象本身的字段 —— 要验的正是投影视图这一层。
+///
+/// 聊天另有两条写入，用来证明契约不只是单向送达：
+/// <list type="bullet">
+/// <item>前缀 <c>rewrite-me</c>：改写 <c>Message</c>。适配器把它写回原生串，服务端随后的
+/// 广播用的是改后的文本，所以客户端能收到 <c>REWRITTEN</c> 就说明写回真的发生了。</item>
+/// <item>前缀 <c>cancel-me</c>：<c>Cancel()</c>。服务端不广播，客户端收不到原文。</item>
+/// </list>
+///
+/// 另订一个聊天处理器并在 <c>OnEnable</c> 里释放，它必须一次都不触发 —— 用来证明
+/// 释放掉的订阅确实停止投递，而不是计数器被随便什么东西打满。
 /// </remarks>
 public sealed class ProbePlugin : IPlugin
 {
@@ -30,6 +40,8 @@ public sealed class ProbePlugin : IPlugin
         }
     }
 
+    private IDisposable? _dropped;
+
     public ValueTask OnLoad(IPluginContext context, CancellationToken token)
     {
         _log = Path.Combine(context.DataDirectory, "delivered.txt");
@@ -37,12 +49,19 @@ public sealed class ProbePlugin : IPlugin
             L($"JOIN name=[{e.Player.Name}] xuid=[{e.Player.Xuid}] native=[{e.Player.NativeView?.GetType().Name ?? "null"}]")
         );
         context.Events.Subscribe<PlayerLeaveEvent>(e => L($"LEAVE name=[{e.Player.Name}]"));
-        context.Events.Subscribe<PlayerChatEvent>(e => L($"CHAT name=[{e.Player.Name}] msg=[{e.Message}]"));
+        context.Events.Subscribe<PlayerChatEvent>(OnChat);
+        _dropped = context.Events.Subscribe<PlayerChatEvent>(e =>
+            L($"CHAT-DROPPED name=[{e.Player.Name}] msg=[{e.Message}]")
+        );
         return ValueTask.CompletedTask;
     }
 
     public ValueTask<PluginHookResult> OnEnable(CancellationToken token)
     {
+        // Released before ENABLED is written, so the marker the script waits on also marks
+        // the drop: anything the dropped handler saw would have to appear before it.
+        _dropped?.Dispose();
+        _dropped = null;
         L("ENABLED");
         return ValueTask.FromResult(PluginHookResult.Allow());
     }
@@ -50,5 +69,26 @@ public sealed class ProbePlugin : IPlugin
     public ValueTask<PluginHookResult> OnDisable(CancellationToken token) =>
         ValueTask.FromResult(PluginHookResult.Allow());
 
-    public ValueTask OnUnload(CancellationToken token) => ValueTask.CompletedTask;
+    public ValueTask OnUnload(CancellationToken token)
+    {
+        _dropped?.Dispose();
+        _dropped = null;
+        return ValueTask.CompletedTask;
+    }
+
+    private static void OnChat(PlayerChatEvent e)
+    {
+        L($"CHAT name=[{e.Player.Name}] msg=[{e.Message}]");
+
+        if (e.Message.StartsWith("rewrite-me", StringComparison.Ordinal))
+        {
+            e.Message = "REWRITTEN " + e.Message;
+            L($"REWRITTEN to=[{e.Message}]");
+        }
+        else if (e.Message.StartsWith("cancel-me", StringComparison.Ordinal))
+        {
+            e.Cancel();
+            L($"CANCELLED msg=[{e.Message}]");
+        }
+    }
 }
