@@ -276,7 +276,7 @@ jobs:
     # 钉值与 release.yml 的 env 逐字相同，那边改了这里跟着改。两处都是跨仓提交，
     # 抄错一个就是 PR 绿、打标签才炸。
     env:
-      CAPABILITIES_REF: 97fd92dfd31e88d900bba0f7058c76c182737ad2
+      CAPABILITIES_REF: 24b28fe250ed9ad82e97b3150773e0240b36d12e
       BINDING_IDIOMATIC_REF: 52642a46b112f0f14fb4d6aed85b4426ffbd376d
       BINDING_ABI_REF: 2ee2a0d989f8cd1690077c1426ccf4beb1ec92c3
       BINDING_ENDSTONE_REF: 057b51506b035da5ff95a866884bf2c12f293035
