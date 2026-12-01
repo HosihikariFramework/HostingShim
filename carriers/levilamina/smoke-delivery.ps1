@@ -172,8 +172,8 @@ if (Test-Path $exitFile) {
 # alone would only prove the managed side saw its own change.
 #
 # LeviLamina re-sends the original packet after the hook, so a rewrite cannot ride
-# the broadcast; the adapter sends the new text to the sender and cancels the packet.
-# That also means bystanders would not see the line - only the sender is covered here.
+# the broadcast. The adapter sends the new text to the sender and cancels the packet,
+# which leaves the line invisible to everyone else; only the sender is covered here.
 $rewrite = "REWRITTEN rewrite-me-$mark"
 $chatCount = ([regex]::Matches($text, "(?m)^CHAT name=\[$BotName\]")).Count
 $botText = if (Test-Path $botOut) { Get-Content $botOut -Raw } else { '' }
