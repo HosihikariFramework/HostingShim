@@ -267,22 +267,59 @@ jobs:
           if not exist "%RUNNER_TEMP%\stage-levilamina\mods\hosihikari\hosihikari.json" exit /b 1
           if not exist "%RUNNER_TEMP%\stage-levilamina\mods\hosihikari\hosihikari.dll" exit /b 1
 
+  # 钉值全是跨仓提交，落后了没有任何一步会吭声：载荷照样编得过，编出来的是旧面。
+  # carrier-canary 管的是上游发新版，与这条正交。这里只查两件事：钉的东西还在不在，
+  # 以及它是不是被引仓的 main —— 缺了是硬伤，落后只告警（钉值允许刻意停住）。
+  pins:
+    name: 钉值
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env: &pins
+      CAPABILITIES_REF: 24b28fe250ed9ad82e97b3150773e0240b36d12e
+      BINDING_IDIOMATIC_REF: a1be1c07e13df334782fa9bfc882e55d1d3eeea3
+      BINDING_ABI_REF: a8777c568e8ce3fa8b81d0dee34356041e05bba4
+      BINDING_ENDSTONE_REF: 2db761fe7266f71b2fb70aa5c4ce8cb0b20d7b60
+      BINDING_GENERATOR_REF: 32a7ce162a0dcb625118f2acef328509ad2df414
+      BINDING_LEVILAMINA_REF: ee9aee01e19ee05e4c92eb404e475a9347261ee4
+      PLUGIN_ABSTRACTIONS_REF: ff054516b3cdf8c2a00d9046e4ef03d5271d3c10
+    steps:
+      - name: 钉值存在且跟得上 main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          failed=0
+          check() {
+            local name=$1 repo=$2 ref=$3 tip
+            tip=$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha 2>/dev/null) \
+              || { echo "::error::$name：读不到 $repo 的 main"; failed=1; return; }
+            if ! gh api "repos/$repo/commits/$ref" --jq .sha >/dev/null 2>&1; then
+              echo "::error::$name=$ref 不在 $repo 里"
+              failed=1
+              return
+            fi
+            if [ "$tip" != "$ref" ]; then
+              echo "::warning::$name 落后于 $repo 的 main（钉 $ref，main $tip）"
+            fi
+          }
+          check CAPABILITIES_REF HosihikariProjection/Capabilities "$CAPABILITIES_REF"
+          check BINDING_IDIOMATIC_REF HosihikariProjection/BindingIdiomatic "$BINDING_IDIOMATIC_REF"
+          check BINDING_ABI_REF HosihikariProjection/BindingAbi "$BINDING_ABI_REF"
+          check BINDING_ENDSTONE_REF HosihikariProjection/EndstoneBinding "$BINDING_ENDSTONE_REF"
+          check BINDING_GENERATOR_REF HosihikariProjection/BindingGenerator "$BINDING_GENERATOR_REF"
+          check BINDING_LEVILAMINA_REF HosihikariProjection/LeviLaminaBinding "$BINDING_LEVILAMINA_REF"
+          check PLUGIN_ABSTRACTIONS_REF HosihikariFramework/PluginAbstractions "$PLUGIN_ABSTRACTIONS_REF"
+          exit $failed
+
   # 投影载荷整条链（FX-0028）只有 release.yml 会跑，而它是标签触发的 —— PR 阶段
   # 没有任何东西证明钉值还能编、清单里的文件还产得出来。这里按同一段循环预先跑一遍，
   # 红了在合并前就能看到，不必等到打标签。
   payload:
     name: 投影载荷
     runs-on: windows-latest
-    # 钉值与 release.yml 的 env 逐字相同，那边改了这里跟着改。两处都是跨仓提交，
-    # 抄错一个就是 PR 绿、打标签才炸。
-    env:
-      CAPABILITIES_REF: 24b28fe250ed9ad82e97b3150773e0240b36d12e
-      BINDING_IDIOMATIC_REF: 52642a46b112f0f14fb4d6aed85b4426ffbd376d
-      BINDING_ABI_REF: 2ee2a0d989f8cd1690077c1426ccf4beb1ec92c3
-      BINDING_ENDSTONE_REF: 057b51506b035da5ff95a866884bf2c12f293035
-      BINDING_GENERATOR_REF: 660d5849b7657e561f2c8ae962b509e5bc49d05f
-      BINDING_LEVILAMINA_REF: d99ffea5e96b6bc3517f558364a13cfcf0cbbeb8
-      PLUGIN_ABSTRACTIONS_REF: c350a23a2ce33b18c2355b4ce5767ac862608fe8
+    # 钉值取自上面 pins 作业的锚点；与 release.yml 的 env 逐字相同，那边改了这里跟着改。
+    # 两处都是跨仓提交，抄错一个就是 PR 绿、打标签才炸。
+    env: *pins
     steps:
       - uses: actions/checkout@v7
         with:
