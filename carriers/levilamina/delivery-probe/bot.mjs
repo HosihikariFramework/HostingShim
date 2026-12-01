@@ -32,10 +32,9 @@ client.on('spawn', () => {
   console.log('SPAWNED');
   // 一句聊天：引发 chat 事件，路径与 join 不同（各自一个原生钩子）。
   //
-  // 仍未打通，脚本里标 SKIP：包结构已照协议给全（needs_translation/category/type
-  // 的顺序与 body 分支都对），服务端就是不记录。`message_only` 与 `authored` 两个
-  // category、`/say` 与 `/me` 两条 command_request 都试过，都无声。要接着查就从
-  // 这里开始，别再从空中摸索一遍。
+  // 字段顺序是协议规定的前置段：needs_translation / category / type 排在 body 前面，
+  // 少一个整包就按错位解、服务端静默丢弃。category 走 authored；`message_only` 与
+  // `/say`、`/me` 两条 command_request 试过都无声。
   setTimeout(() => {
     client.queue('text', {
       needs_translation: false,
