@@ -168,13 +168,16 @@ if (Test-Path $exitFile) {
 # required to be readable - pinned to empty so a future non-empty shows up as a
 # change rather than a silent pass.
 #
-# The two write-backs are judged from the client, not the plugin: the adapter sets
-# the value on the native event, so the server's own broadcast carries it (rewrite)
-# or never happens (cancel). A plugin-side log alone would only prove the managed
-# side saw its own change.
+# The two write-backs are judged from the client, not the plugin: a plugin-side log
+# alone would only prove the managed side saw its own change.
+#
+# LeviLamina re-sends the original packet after the hook, so a rewrite cannot ride
+# the broadcast; the adapter sends the new text to the sender and cancels the packet.
+# That also means bystanders would not see the line - only the sender is covered here.
 $rewrite = "REWRITTEN rewrite-me-$mark"
 $chatCount = ([regex]::Matches($text, "(?m)^CHAT name=\[$BotName\]")).Count
 $botText = if (Test-Path $botOut) { Get-Content $botOut -Raw } else { '' }
+$clientTexts = ([regex]::Matches($botText, '(?m)^TEXT ')).Count
 $checks = @(
     @{ Name = 'probe was enabled'; Ok = ($text -match 'ENABLED') },
     @{ Name = 'join reached the plugin'; Ok = ($text -match "JOIN name=\[$BotName\]") },
@@ -182,9 +185,10 @@ $checks = @(
     @{ Name = 'xuid is readable (empty offline)'; Ok = ($text -match 'xuid=\[\]') },
     @{ Name = 'chat reached the plugin'; Ok = ($text -match "CHAT name=\[$BotName\] msg=\[rewrite-me-$mark\]") },
     @{ Name = 'the rewrite reached the carrier'; Ok = ($text -match [regex]::Escape("REWRITTEN to=[$rewrite]")) },
-    @{ Name = 'the client saw the rewritten message'; Ok = ($botText -match 'SAW_REWRITE ') },
+    @{ Name = 'the rewrite came back to the client'; Ok = ($botText -match 'SAW_REWRITE ') },
     @{ Name = 'the cancel reached the carrier'; Ok = ($text -match "CANCELLED msg=\[cancel-me-$mark\]") },
     @{ Name = 'the cancel silenced the broadcast'; Ok = ($botText -match 'SILENCED ') },
+    @{ Name = 'the client saw one line, the rewrite'; Ok = ($clientTexts -eq 1) },
     @{ Name = 'exactly two chats arrived'; Ok = ($chatCount -eq 2) },
     @{ Name = 'the released subscription never fired'; Ok = ($text -notmatch 'CHAT-DROPPED') },
     @{ Name = 'leave reached the plugin'; Ok = ($text -match "LEAVE name=\[$BotName\]") },
