@@ -199,7 +199,7 @@ $checks = @(
     @{ Name = 'exactly two chats arrived'; Ok = ($chatCount -eq 2) },
     @{ Name = 'the released subscription never fired'; Ok = ($text -notmatch 'CHAT-DROPPED') },
     @{ Name = 'leave reached the plugin'; Ok = ($text -match "LEAVE name=\[$BotName\]") },
-    @{ Name = 'the command ran'; Ok = ($text -match 'CMD name=\[Console\] count=\[7\] word=\[hello\] player=\[null\]') },
+    @{ Name = 'the command ran'; Ok = ($text -match 'CMD name=\[Server\] count=\[7\] word=\[hello\] player=\[null\]') },
     @{ Name = 'the command arguments arrived with their types'; Ok = ($text -notmatch 'CMD-ERROR') },
     @{ Name = 'the reply reached the console'; Ok = ((Get-Content $log -Raw) -match 'CMD-OK') },
     @{ Name = 'server stopped'; Ok = (-not $timedOut -and $serverExit -eq 0) }
