@@ -104,6 +104,13 @@ Write-Host '== starting the server =='
 $run = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', "`"$driver`"" `
     -WorkingDirectory $server -WindowStyle Hidden -PassThru
 
+# Every throw below leaves the server up otherwise, and the next run then trips the
+# "already running" guard. Kill it first on each failure path.
+$stopRun = {
+    if (-not $run.HasExited) { & taskkill /PID $run.Id /T /F 2>&1 | Out-Null }
+    $run.WaitForExit(5000) | Out-Null
+}
+
 # Wait for the probe to report the gate open, then bring the client in.
 # Subscriptions made in OnLoad are dropped until OnEnable opens the scope, so
 # connecting before ENABLED would raise the events into a closed gate.
@@ -114,6 +121,7 @@ while ((Get-Date) -lt $probeDeadline) {
     Start-Sleep -Milliseconds 500
 }
 if (-not ((Test-Path $delivered) -and (Get-Content $delivered -Raw) -match 'ENABLED')) {
+    & $stopRun
     throw 'the probe never reported ENABLED'
 }
 Write-Host '== probe enabled; connecting the client =='
@@ -143,10 +151,11 @@ $bot = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', "`"$botDriver`"" `
     -WorkingDirectory $probe -WindowStyle Hidden -PassThru
 if (-not $bot.WaitForExit(90000)) {
     & taskkill /PID $bot.Id /T /F 2>&1 | Out-Null
+    & $stopRun
     throw 'the client did not finish in time'
 }
 $code = if (Test-Path $botExit) { [int](Get-Content $botExit -Raw).Trim() } else { -1 }
-if ($code -ne 0) { throw "the client failed ($code); see $botOut" }
+if ($code -ne 0) { & $stopRun; throw "the client failed ($code); see $botOut" }
 
 # Stop the server and wait for it. The driver sends `stop` on its own schedule,
 # so this only has to outlast that plus the shutdown.
