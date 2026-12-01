@@ -280,15 +280,24 @@ jobs:
       BINDING_IDIOMATIC_REF: a1be1c07e13df334782fa9bfc882e55d1d3eeea3
       BINDING_ABI_REF: a8777c568e8ce3fa8b81d0dee34356041e05bba4
       BINDING_ENDSTONE_REF: 2db761fe7266f71b2fb70aa5c4ce8cb0b20d7b60
-      BINDING_GENERATOR_REF: 1e4b214397eb9df74f0f7d9d8188b58dee2d64f9
-      BINDING_LEVILAMINA_REF: 4c6f3fb3add9edb7120f6ff31070bcb32cb77fa4
+      BINDING_GENERATOR_REF: 351e23ff0be7ac219dc988c5ed85a4a439c93838
+      BINDING_LEVILAMINA_REF: ca8e50978b94829a77368aa44c73125e54b49d8a
       PLUGIN_ABSTRACTIONS_REF: ff054516b3cdf8c2a00d9046e4ef03d5271d3c10
+      # 载体版本是标签，不是提交，所以只查存在、不拿 main 比。
+      ENDSTONE_REF: v0.11.16
+      LEVILAMINA_REF: v26.60.12
     steps:
       - name: 钉值存在且跟得上 main
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           failed=0
+          exists() {
+            if ! gh api "repos/$2/commits/$3" --jq .sha >/dev/null 2>&1; then
+              echo "::error::$1=$3 不在 $2 里"
+              failed=1
+            fi
+          }
           check() {
             local name=$1 repo=$2 ref=$3 tip
             tip=$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha 2>/dev/null) \
@@ -309,6 +318,8 @@ jobs:
           check BINDING_GENERATOR_REF HosihikariProjection/BindingGenerator "$BINDING_GENERATOR_REF"
           check BINDING_LEVILAMINA_REF HosihikariProjection/LeviLaminaBinding "$BINDING_LEVILAMINA_REF"
           check PLUGIN_ABSTRACTIONS_REF HosihikariFramework/PluginAbstractions "$PLUGIN_ABSTRACTIONS_REF"
+          exists ENDSTONE_REF EndstoneMC/endstone "$ENDSTONE_REF"
+          exists LEVILAMINA_REF LiteLDev/LeviLamina "$LEVILAMINA_REF"
           exit $failed
 
   # 投影载荷整条链（FX-0028）只有 release.yml 会跑，而它是标签触发的 —— PR 阶段
@@ -380,14 +391,14 @@ jobs:
         with:
           repository: EndstoneMC/endstone
           path: Projection/Third/Endstone
-          ref: v0.11.16
+          ref: ${{ env.ENDSTONE_REF }}
 
       - name: LeviLamina 源码
         uses: actions/checkout@v7
         with:
           repository: LiteLDev/LeviLamina
           path: Projection/Third/LeviLamina
-          ref: v26.60.9
+          ref: ${{ env.LEVILAMINA_REF }}
 
       - name: expected-lite 头文件
         uses: actions/checkout@v7
