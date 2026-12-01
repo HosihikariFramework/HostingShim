@@ -48,8 +48,21 @@ Write-Host '== building the probe =='
 & dotnet build (Join-Path $probe 'Probe.csproj') -c Release -v q --nologo
 if ($LASTEXITCODE -ne 0) { throw 'building the probe failed' }
 
-# mods/, not plugins/: this server generation scans ./mods (PreLoaderConfig.json).
-$package = Join-Path $server "mods\Probe"
+# The scanned directory is server configuration, not a constant: a root whose
+# PreLoaderConfig.json points modsPath elsewhere never sees a probe put in mods/.
+$modsPath = 'mods'
+$configFile = Join-Path $server 'PreLoaderConfig.json'
+if (Test-Path $configFile) {
+    $configText = Get-Content $configFile -Raw
+    if ($configText -match '"modsPath"\s*:\s*"([^"]+)"') {
+        $configured = $Matches[1].Trim('/\')
+        if ($configured.StartsWith('./') -or $configured.StartsWith('.\')) {
+            $configured = $configured.Substring(2)
+        }
+        if ($configured) { $modsPath = $configured }
+    }
+}
+$package = Join-Path (Join-Path $server $modsPath) 'Probe'
 if (Test-Path $package) { Remove-Item $package -Recurse -Force }
 New-Item -ItemType Directory -Path $package | Out-Null
 Copy-Item (Join-Path $probe 'bin\Release\net10.0\Probe.dll') $package
@@ -102,6 +115,10 @@ Write-Host '== probe enabled; connecting the client =='
 
 $env:BDS_PORT = if ($properties -match 'server-port=(\d+)') { $Matches[1] } else { '19182' }
 $env:BDS_BOT_NAME = $BotName
+# Unique per run: the two probe messages are matched by prefix, and a stale broadcast
+# from an earlier run must not be able to satisfy them.
+$mark = [guid]::NewGuid().ToString('N').Substring(0, 8)
+$env:BDS_BOT_MARK = $mark
 if (-not $env:HOSIHIKARI_BOT_MODULES) {
     throw 'set HOSIHIKARI_BOT_MODULES to the directory holding node_modules with bedrock-protocol'
 }
@@ -137,7 +154,6 @@ if ($timedOut) {
 }
 
 $text = if (Test-Path $delivered) { Get-Content $delivered -Raw } else { '' }
-$chat = if ($env:HOSIHIKARI_SMOKE_CHAT) { $env:HOSIHIKARI_SMOKE_CHAT } else { 'hello-from-probe' }
 
 # The driver records the exit code; without reading it a crashed server could still
 # pass on the plugin's output alone.
@@ -151,12 +167,26 @@ if (Test-Path $exitFile) {
 # fail here. Xuid is empty under offline mode (no Xbox identity), so it is only
 # required to be readable - pinned to empty so a future non-empty shows up as a
 # change rather than a silent pass.
+#
+# The two write-backs are judged from the client, not the plugin: the adapter sets
+# the value on the native event, so the server's own broadcast carries it (rewrite)
+# or never happens (cancel). A plugin-side log alone would only prove the managed
+# side saw its own change.
+$rewrite = "REWRITTEN rewrite-me-$mark"
+$chatCount = ([regex]::Matches($text, "(?m)^CHAT name=\[$BotName\]")).Count
+$botText = if (Test-Path $botOut) { Get-Content $botOut -Raw } else { '' }
 $checks = @(
     @{ Name = 'probe was enabled'; Ok = ($text -match 'ENABLED') },
     @{ Name = 'join reached the plugin'; Ok = ($text -match "JOIN name=\[$BotName\]") },
     @{ Name = 'the view carries the real player'; Ok = ($text -match 'native=\[ServerPlayer\]') },
     @{ Name = 'xuid is readable (empty offline)'; Ok = ($text -match 'xuid=\[\]') },
-    @{ Name = 'chat reached the plugin'; Ok = ($text -match "CHAT name=\[$BotName\] msg=\[$chat\]") },
+    @{ Name = 'chat reached the plugin'; Ok = ($text -match "CHAT name=\[$BotName\] msg=\[rewrite-me-$mark\]") },
+    @{ Name = 'the rewrite reached the carrier'; Ok = ($text -match [regex]::Escape("REWRITTEN to=[$rewrite]")) },
+    @{ Name = 'the client saw the rewritten message'; Ok = ($botText -match 'SAW_REWRITE ') },
+    @{ Name = 'the cancel reached the carrier'; Ok = ($text -match "CANCELLED msg=\[cancel-me-$mark\]") },
+    @{ Name = 'the cancel silenced the broadcast'; Ok = ($botText -match 'SILENCED ') },
+    @{ Name = 'exactly two chats arrived'; Ok = ($chatCount -eq 2) },
+    @{ Name = 'the released subscription never fired'; Ok = ($text -notmatch 'CHAT-DROPPED') },
     @{ Name = 'leave reached the plugin'; Ok = ($text -match "LEAVE name=\[$BotName\]") },
     @{ Name = 'server stopped'; Ok = (-not $timedOut -and $serverExit -eq 0) }
 )
