@@ -9,6 +9,7 @@
 // 绑定：它是验证脚手架，不是交付物。ESM 不读 NODE_PATH，所以按绝对路径引入。
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 
 const modules = process.env.HOSIHIKARI_BOT_MODULES;
 if (!modules) throw new Error('set HOSIHIKARI_BOT_MODULES to the directory holding node_modules');
@@ -21,6 +22,9 @@ const version = process.env.BDS_VER || undefined;
 const MARK = process.env.BDS_BOT_MARK || 'r1';
 const REWRITE = 'rewrite-me-' + MARK;
 const CANCEL = 'cancel-me-' + MARK;
+// The server echoes origin.uuid on the matching command_output, so a random id ties the
+// echo to this run and rules out console output produced by anything else.
+const commandId = randomUUID();
 
 const client = bedrock.createClient({
   host: '127.0.0.1',
@@ -36,6 +40,13 @@ client.on('text', (packet) => {
   const body = packet?.body?.message ?? packet?.message ?? '';
   texts.push(body);
   console.log('TEXT ' + JSON.stringify(body));
+});
+
+// PATCHED-LISTENER
+client.on('command_output', (packet) => {
+  // 输出体在 message_id / message 两处之一；都不在就整包留证。
+  const body = packet?.output?.body?.message_id ?? packet?.output?.body?.message ?? JSON.stringify(packet?.output ?? '');
+  console.log('CMD-OUT ' + JSON.stringify(body) + (packet?.origin?.uuid === commandId ? ' ours' : ' other'));
 });
 
 const leave = (code) => {
@@ -77,8 +88,20 @@ client.on('spawn', () => {
     setTimeout(() => {
       const heard = texts.some((t) => t.includes(CANCEL));
       console.log((heard ? 'HEARD_CANCEL ' : 'SILENCED ') + JSON.stringify(texts));
-      console.log('LEAVING');
-      leave(heard ? 0 : 0);
+      // 玩家来源的命令：版本化字段按 1.26.x 的规矩填（version 是字符串 'latest'，
+      // player_entity_id 无条件必填），错了会以一条误导性的 packet_violation 终止连接。
+      client.queue('command_request', {
+        command: '/probe-cmd 9 ' + MARK,
+        origin: { type: 'player', uuid: commandId, request_id: '', player_entity_id: client.entityId ?? 0n },
+        internal: false,
+        version: 'latest',
+      });
+      console.log('COMMANDED');
+      // 回声留往返时间再走。
+      setTimeout(() => {
+        console.log('LEAVING');
+        leave(0);
+      }, 4000);
     }, 4000);
   }, 3000);
 });

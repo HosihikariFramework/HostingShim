@@ -94,6 +94,7 @@ $lines = @(
     '  echo probe-cmd 7 hello'
     '  ping -n 15 127.0.0.1 >nul'
     '  echo probe-cmd 7 hello'
+    '  echo probe-cmd 8 boom'
     '  ping -n ' + $runSeconds + ' 127.0.0.1 >nul & echo stop'
     ') | "' + $exe + '" > "' + $log + '" 2>&1'
     'set SERVER_EXIT=%ERRORLEVEL%'
@@ -213,6 +214,9 @@ $checks = @(
     @{ Name = 'the command ran'; Ok = ($text -match 'CMD name=\[Server\] count=\[7\] word=\[hello\] player=\[null\]') },
     @{ Name = 'the command arguments arrived with their types'; Ok = ($text -notmatch 'CMD-ERROR') },
     @{ Name = 'the reply reached the console'; Ok = ((Get-Content $log -Raw) -match 'CMD-OK') },
+    @{ Name = 'the player origin carries the player'; Ok = ($text -match "CMD name=\[$BotName\] count=\[9\] word=\[$mark\] player=\[$BotName\]") },
+    @{ Name = 'the reply came back to the player'; Ok = ($botText -match '(?m)^CMD-OUT "CMD-OK" ours') },
+    @{ Name = 'a throwing handler printed an error'; Ok = ((Get-Content $log -Raw) -match 'probe-cmd: InvalidOperationException: boom') },
     @{ Name = 'server stopped'; Ok = (-not $timedOut -and $serverExit -eq 0) }
 )
 $failed = $false

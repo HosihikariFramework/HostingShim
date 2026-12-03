@@ -60,6 +60,12 @@ public sealed class ProbePlugin : IPlugin
         }
 
         L($"CMD name=[{context.Sender.Name}] count=[{count}] word=[{word}] player=[{context.Sender.Player?.Name ?? "null"}]");
+        // A managed exception cannot unwind out of the reverse P/Invoke, so the adapter has to
+        // catch it and write the error into the output itself; "boom" exercises that boundary.
+        if (word == "boom")
+        {
+            throw new InvalidOperationException("boom");
+        }
         context.Reply("CMD-OK");
     }
 
