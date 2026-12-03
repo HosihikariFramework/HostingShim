@@ -14,7 +14,9 @@
       - a server root with LeviLamina and the carrier already deployed;
       - `online-mode=false` and `allow-list=false` in server.properties, because
         the client connects offline;
-      - the bedrock-protocol module reachable through NODE_PATH.
+      - `HOSIHIKARI_BOT_MODULES` pointing at the `node_modules` directory that
+        holds bedrock-protocol (the bot joins `bedrock-protocol/index.js` onto
+        it; the parent of node_modules is not enough).
 
     Usage: powershell -File smoke-delivery.ps1 -ServerRoot <server root>
 
