@@ -44,8 +44,12 @@ client.on('text', (packet) => {
 
 // PATCHED-LISTENER
 client.on('command_output', (packet) => {
-  // 输出体在 message_id / message 两处之一；都不在就整包留证。
-  const body = packet?.output?.body?.message_id ?? packet?.output?.body?.message ?? JSON.stringify(packet?.output ?? '');
+  // output 是消息数组，success / error 变体都把正文放在元素自己的 message_id 上
+  //（实测形状为 [{message_id,success,parameters}]）；取不到就整包留证。
+  const body = (packet?.output ?? [])
+    .map((message) => message?.message_id ?? message?.body?.message_id ?? message?.body?.message ?? '')
+    .filter(Boolean)
+    .join('; ');
   console.log('CMD-OUT ' + JSON.stringify(body) + (packet?.origin?.uuid === commandId ? ' ours' : ' other'));
 });
 
