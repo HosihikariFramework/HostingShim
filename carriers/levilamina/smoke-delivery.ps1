@@ -14,7 +14,9 @@
       - a server root with LeviLamina and the carrier already deployed;
       - `online-mode=false` and `allow-list=false` in server.properties, because
         the client connects offline;
-      - the bedrock-protocol module reachable through NODE_PATH.
+      - `HOSIHIKARI_BOT_MODULES` pointing at the `node_modules` directory that
+        holds bedrock-protocol (the bot joins `bedrock-protocol/index.js` onto
+        it; the parent of node_modules is not enough).
 
     Usage: powershell -File smoke-delivery.ps1 -ServerRoot <server root>
 
@@ -86,7 +88,14 @@ $driver = Join-Path $env:TEMP 'hosihikari-levilamina-delivery.cmd'
 $lines = @(
     '@echo off'
     '('
-    '  ping -n ' + $bootSeconds + ' 127.0.0.1 >nul'
+    # The marker file is the readiness gate: a command sent before OnEnable
+    # registers probe-cmd would fail even though the probe later enables fine.
+    # The script kills the tree on its own deadline, so the wait needs none.
+    '  powershell -NoProfile -Command "while (-not (Test-Path ''' + $delivered + ''') -or -not (Select-String -Path ''' + $delivered + ''' -Pattern ENABLED -Quiet)) { Start-Sleep -Milliseconds 250 }"'
+    '  echo probe-cmd 7 hello'
+    '  ping -n 15 127.0.0.1 >nul'
+    '  echo probe-cmd 7 hello'
+    '  echo probe-cmd 8 boom'
     '  ping -n ' + $runSeconds + ' 127.0.0.1 >nul & echo stop'
     ') | "' + $exe + '" > "' + $log + '" 2>&1'
     'set SERVER_EXIT=%ERRORLEVEL%'
@@ -99,6 +108,13 @@ Write-Host '== starting the server =='
 $run = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', "`"$driver`"" `
     -WorkingDirectory $server -WindowStyle Hidden -PassThru
 
+# Every throw below leaves the server up otherwise, and the next run then trips the
+# "already running" guard. Kill it first on each failure path.
+$stopRun = {
+    if (-not $run.HasExited) { & taskkill /PID $run.Id /T /F 2>&1 | Out-Null }
+    $run.WaitForExit(5000) | Out-Null
+}
+
 # Wait for the probe to report the gate open, then bring the client in.
 # Subscriptions made in OnLoad are dropped until OnEnable opens the scope, so
 # connecting before ENABLED would raise the events into a closed gate.
@@ -109,6 +125,7 @@ while ((Get-Date) -lt $probeDeadline) {
     Start-Sleep -Milliseconds 500
 }
 if (-not ((Test-Path $delivered) -and (Get-Content $delivered -Raw) -match 'ENABLED')) {
+    & $stopRun
     throw 'the probe never reported ENABLED'
 }
 Write-Host '== probe enabled; connecting the client =='
@@ -138,10 +155,11 @@ $bot = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', "`"$botDriver`"" `
     -WorkingDirectory $probe -WindowStyle Hidden -PassThru
 if (-not $bot.WaitForExit(90000)) {
     & taskkill /PID $bot.Id /T /F 2>&1 | Out-Null
+    & $stopRun
     throw 'the client did not finish in time'
 }
 $code = if (Test-Path $botExit) { [int](Get-Content $botExit -Raw).Trim() } else { -1 }
-if ($code -ne 0) { throw "the client failed ($code); see $botOut" }
+if ($code -ne 0) { & $stopRun; throw "the client failed ($code); see $botOut" }
 
 # Stop the server and wait for it. The driver sends `stop` on its own schedule,
 # so this only has to outlast that plus the shutdown.
@@ -194,6 +212,12 @@ $checks = @(
     @{ Name = 'exactly two chats arrived'; Ok = ($chatCount -eq 2) },
     @{ Name = 'the released subscription never fired'; Ok = ($text -notmatch 'CHAT-DROPPED') },
     @{ Name = 'leave reached the plugin'; Ok = ($text -match "LEAVE name=\[$BotName\]") },
+    @{ Name = 'the command ran'; Ok = ($text -match 'CMD name=\[Server\] count=\[7\] word=\[hello\] player=\[null\]') },
+    @{ Name = 'the command arguments arrived with their types'; Ok = ($text -notmatch 'CMD-ERROR') },
+    @{ Name = 'the reply reached the console'; Ok = ((Get-Content $log -Raw) -match 'CMD-OK') },
+    @{ Name = 'the player origin carries the player'; Ok = ($text -match "CMD name=\[$BotName\] count=\[9\] word=\[$mark\] player=\[$BotName\]") },
+    @{ Name = 'the reply came back to the player'; Ok = ($botText -match '(?m)^CMD-OUT "CMD-OK" ours') },
+    @{ Name = 'a throwing handler printed an error'; Ok = ((Get-Content $log -Raw) -match 'probe-cmd: InvalidOperationException: boom') },
     @{ Name = 'server stopped'; Ok = (-not $timedOut -and $serverExit -eq 0) }
 )
 $failed = $false

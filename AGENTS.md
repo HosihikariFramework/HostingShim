@@ -41,7 +41,9 @@ It needs `online-mode=false` and `allow-list=false` in the server root, and a
 lives in `carriers/levilamina/delivery-probe/` and ships two manifests, `manifest.json` for
 LeviLamina (routed by `type`) and `hosihikari.json` for the framework. Subscriptions made in
 `OnLoad` are dropped until the scope opens at enable time, so the script waits for the probe to
-report `ENABLED` before connecting anyone.
+report `ENABLED` before connecting anyone. The root's `bedrock_runtime_data` has to match the
+`bedrockdata` version `xmake.lua` pins: a stale one is missing symbols the header exports, and a
+delay-load miss there escapes as an uncatchable SEH that kills the server mid-command.
 
 ## Invariants
 

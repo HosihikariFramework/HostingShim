@@ -1,4 +1,5 @@
 using Hosihikari;
+using Hosihikari.Extension.Command;
 using Hosihikari.Extension.Event;
 
 [assembly: EntryPoint<Probe.ProbePlugin>]
@@ -41,6 +42,32 @@ public sealed class ProbePlugin : IPlugin
     }
 
     private IDisposable? _dropped;
+    private ICommandRegistration? _command;
+
+    private static void Run(CommandContext context)
+    {
+        // 参数读不出来会抛，就地记下异常名，别让它变成一条没有下文的失败。
+        string count, word;
+        try
+        {
+            count = context.GetInt("count").ToString();
+            word = context.GetString("word");
+        }
+        catch (Exception exception)
+        {
+            L($"CMD-ERROR={exception.GetType().Name}");
+            return;
+        }
+
+        L($"CMD name=[{context.Sender.Name}] count=[{count}] word=[{word}] player=[{context.Sender.Player?.Name ?? "null"}]");
+        // A managed exception cannot unwind out of the reverse P/Invoke, so the adapter has to
+        // catch it and write the error into the output itself; "boom" exercises that boundary.
+        if (word == "boom")
+        {
+            throw new InvalidOperationException("boom");
+        }
+        context.Reply("CMD-OK");
+    }
 
     public ValueTask OnLoad(IPluginContext context, CancellationToken token)
     {
@@ -62,6 +89,20 @@ public sealed class ProbePlugin : IPlugin
         // the drop: anything the dropped handler saw would have to appear before it.
         _dropped?.Dispose();
         _dropped = null;
+        // Registered before ENABLED so the marker doubles as "the command is live": the driver
+        // sends it straight after.
+        _command = CommandExtension.Register(
+            new CommandDefinition(
+                "probe-cmd",
+                "delivery probe command",
+                CommandPermission.Any,
+                [
+                    new CommandArgument("count", CommandArgumentKind.Integer),
+                    new CommandArgument("word", CommandArgumentKind.String, false),
+                ]
+            ),
+            Run
+        );
         L("ENABLED");
         return ValueTask.FromResult(PluginHookResult.Allow());
     }
@@ -71,6 +112,8 @@ public sealed class ProbePlugin : IPlugin
 
     public ValueTask OnUnload(CancellationToken token)
     {
+        _command?.Dispose();
+        _command = null;
         _dropped?.Dispose();
         _dropped = null;
         return ValueTask.CompletedTask;

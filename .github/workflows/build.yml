@@ -276,12 +276,12 @@ jobs:
     permissions:
       contents: read
     env: &pins
-      CAPABILITIES_REF: 24b28fe250ed9ad82e97b3150773e0240b36d12e
+      CAPABILITIES_REF: 013de5673ee02245558bbec89d87cd619f19b2e0
       BINDING_IDIOMATIC_REF: a1be1c07e13df334782fa9bfc882e55d1d3eeea3
       BINDING_ABI_REF: a8777c568e8ce3fa8b81d0dee34356041e05bba4
       BINDING_ENDSTONE_REF: 2db761fe7266f71b2fb70aa5c4ce8cb0b20d7b60
-      BINDING_GENERATOR_REF: 351e23ff0be7ac219dc988c5ed85a4a439c93838
-      BINDING_LEVILAMINA_REF: ca8e50978b94829a77368aa44c73125e54b49d8a
+      BINDING_GENERATOR_REF: de7687e4da78ec6e582095f53f32d149663d496b
+      BINDING_LEVILAMINA_REF: d78619a3dc56205da93ea4112177595d0195b63f
       PLUGIN_ABSTRACTIONS_REF: ff054516b3cdf8c2a00d9046e4ef03d5271d3c10
       # 载体版本是标签，不是提交，所以只查存在、不拿 main 比。
       ENDSTONE_REF: v0.11.16
@@ -453,7 +453,9 @@ jobs:
               'Hosihikari.Carrier.LeviLamina.Bootstrap',
               'Hosihikari.Extension.Event.LeviLamina',
               # 没有组件，靠模块初始化器注册；没有别的工程会把它带出来，得自己编。
-              'Hosihikari.Extension.Async.LeviLamina')) {
+              'Hosihikari.Extension.Async.LeviLamina',
+              'Hosihikari.Extension.Command',
+              'Hosihikari.Extension.Command.LeviLamina')) {
             dotnet build "$proj\Capabilities\src\$name\$name.csproj" -c Release -o $out -v q --nologo @shared
             if ($LASTEXITCODE -ne 0) { throw "building $name failed" }
           }
