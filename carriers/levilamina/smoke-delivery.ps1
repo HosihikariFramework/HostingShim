@@ -88,9 +88,10 @@ $driver = Join-Path $env:TEMP 'hosihikari-levilamina-delivery.cmd'
 $lines = @(
     '@echo off'
     '('
-    '  ping -n ' + $bootSeconds + ' 127.0.0.1 >nul'
-    # The command goes in twice: the batch cannot see the probe's ENABLED marker, so one
-    # shot could land before the registration exists on a slow boot; a repeat is harmless.
+    # The marker file is the readiness gate: a command sent before OnEnable
+    # registers probe-cmd would fail even though the probe later enables fine.
+    # The script kills the tree on its own deadline, so the wait needs none.
+    '  powershell -NoProfile -Command "while (-not (Test-Path ''' + $delivered + ''') -or -not (Select-String -Path ''' + $delivered + ''' -Pattern ENABLED -Quiet)) { Start-Sleep -Milliseconds 250 }"'
     '  echo probe-cmd 7 hello'
     '  ping -n 15 127.0.0.1 >nul'
     '  echo probe-cmd 7 hello'
