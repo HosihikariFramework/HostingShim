@@ -91,7 +91,25 @@ $lines = @(
     # The marker file is the readiness gate: a command sent before OnEnable
     # registers probe-cmd would fail even though the probe later enables fine.
     # The script kills the tree on its own deadline, so the wait needs none.
-    '  powershell -NoProfile -Command "while (-not (Test-Path ''' + $delivered + ''') -or -not (Select-String -Path ''' + $delivered + ''' -Pattern ENABLED -Quiet)) { Start-Sleep -Milliseconds 250 }"'
+    '  powershell -NoProfile -Command "while (-not (Test-Path ''' + $delivered + ''') -or -not (Select-String -Path ''' + $delivered + ''' -SimpleMatch -Pattern ENABLED -Quiet)) { Start-Sleep -Milliseconds 250 }"'
+    # A summon needs a player online and spawned or the spawn chunks are not
+    # loaded and the server refuses it; the connection alone is too early.
+    '  powershell -NoProfile -Command "while (-not (Select-String -Path ''' + $log + ''' -SimpleMatch -Pattern ''Player Spawned'' -Quiet)) { Start-Sleep -Milliseconds 250 }"'
+    '  ping -n 2 127.0.0.1 >nul'
+    # The counterexample to the player origin: a summoned non-player actor comes
+    # in through the same path, so its Sender.Player must project to null.
+    # Two targets are summoned on purpose, and `say hi` runs first: it carries no
+    # managed code, so a crash there points at the vanilla wrapper and a crash on
+    # the probe-cmd line points at the managed queue.
+    # The nameTag comes right after the entity type; a position before it is a
+    # syntax error, and quotes are not accepted either.
+    '  echo kill @e[name=probe_stand]'
+    '  ping -n 3 127.0.0.1 >nul'
+    '  echo summon armor_stand probe_stand ~ ~ ~'
+    '  echo summon armor_stand probe_stand ~ ~ ~'
+    '  ping -n 2 127.0.0.1 >nul'
+    '  echo execute as @e[name=probe_stand] run say hi'
+    '  echo execute as @e[name=probe_stand] run probe-cmd 5 np'
     '  echo probe-cmd 7 hello'
     '  ping -n 15 127.0.0.1 >nul'
     '  echo probe-cmd 7 hello'
@@ -218,6 +236,7 @@ $checks = @(
     @{ Name = 'the player origin carries the player'; Ok = ($text -match "CMD name=\[$BotName\] count=\[9\] word=\[$mark\] player=\[$BotName\]") },
     @{ Name = 'the reply came back to the player'; Ok = ($botText -match '(?m)^CMD-OUT "CMD-OK" ours') },
     @{ Name = 'a throwing handler printed an error'; Ok = ((Get-Content $log -Raw) -match 'probe-cmd: InvalidOperationException: boom') },
+    @{ Name = 'a non-player actor origin yields no player'; Ok = ($text -match 'CMD name=\[probe_stand\] count=\[5\] word=\[np\] player=\[null\]') },
     @{ Name = 'server stopped'; Ok = (-not $timedOut -and $serverExit -eq 0) }
 )
 $failed = $false
