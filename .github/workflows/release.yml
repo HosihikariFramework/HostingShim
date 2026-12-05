@@ -18,7 +18,7 @@ env:
   BINDING_ENDSTONE_REF: 2db761fe7266f71b2fb70aa5c4ce8cb0b20d7b60
   BINDING_GENERATOR_REF: 1273c5986ff7cea102b3bfa638458390db2fa77e
   BINDING_LEVILAMINA_REF: d59acf77cb6c8fc95f466547e682990ac7198882
-  PLUGIN_ABSTRACTIONS_REF: ff054516b3cdf8c2a00d9046e4ef03d5271d3c10
+  PLUGIN_ABSTRACTIONS_REF: e4eb6839cd520f36c391d329896d866bf07ea983
   ENDSTONE_REF: v0.11.16
   # 垫片对 LeviLamina 编译要有它的导入库，而导入库只有真编一遍才有。
   LEVILAMINA_REF: v26.60.12
@@ -346,7 +346,7 @@ jobs:
               schemaVersion = 3
               name          = 'hosihikari-hosting'
               version       = $version
-              dependencies  = @([ordered]@{ name = 'hosihikari'; version = '[2.0.1,3.0.0)' })
+              dependencies  = @([ordered]@{ name = 'hosihikari'; version = '[2.0.2,3.0.0)' })
               prerequisites = @()
               optionalPeers = @()
               conflicts     = @()
@@ -477,7 +477,7 @@ jobs:
               schemaVersion: 3,
               name: "hosihikari-hosting",
               version: $version,
-              dependencies: [{ name: "hosihikari", version: "[2.0.1,3.0.0)" }],
+              dependencies: [{ name: "hosihikari", version: "[2.0.2,3.0.0)" }],
               prerequisites: [],
               optionalPeers: [],
               conflicts: [],
@@ -520,7 +520,7 @@ jobs:
             schemaVersion: 3,
             name: "hosihikari-hosting",
             version: $version,
-            dependencies: [{ name: "hosihikari", version: "[2.0.1,3.0.0)" }],
+            dependencies: [{ name: "hosihikari", version: "[2.0.2,3.0.0)" }],
             prerequisites: [],
             optionalPeers: [],
             conflicts: [],
@@ -620,7 +620,7 @@ jobs:
 
           entry=$(jq -n --arg version "$version" --argjson artifacts "$artifacts" '{
             version: $version,
-            dependencies: [{ name: "hosihikari", version: "[2.0.1,3.0.0)" }],
+            dependencies: [{ name: "hosihikari", version: "[2.0.2,3.0.0)" }],
             prerequisites: [],
             optionalPeers: [],
             conflicts: [],
