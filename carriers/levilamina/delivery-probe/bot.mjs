@@ -25,6 +25,9 @@ const CANCEL = 'cancel-me-' + MARK;
 // The server echoes origin.uuid on the matching command_output, so a random id ties the
 // echo to this run and rules out console output produced by anything else.
 const commandId = randomUUID();
+// 第二个命令用独立 uuid：两条 command_output 各按自己的 id 关联，互不冒充。
+const flagId = randomUUID();
+let sawFlag = false;
 
 const client = bedrock.createClient({
   host: '127.0.0.1',
@@ -50,7 +53,11 @@ client.on('command_output', (packet) => {
     .map((message) => message?.message_id ?? message?.body?.message_id ?? message?.body?.message ?? '')
     .filter(Boolean)
     .join('; ');
-  console.log('CMD-OUT ' + JSON.stringify(body) + (packet?.origin?.uuid === commandId ? ' ours' : ' other'));
+  const mine =
+    packet?.origin?.uuid === commandId ? 'CMD-OUT ' : packet?.origin?.uuid === flagId ? 'FLAG-OUT ' : 'OUT-OTHER ';
+  const ours = mine === 'OUT-OTHER ' ? ' other' : ' ours';
+  if (mine === 'FLAG-OUT ' && body.includes('FLAG-OK')) sawFlag = true;
+  console.log(mine + JSON.stringify(body) + ours);
 });
 
 const leave = (code) => {
@@ -101,11 +108,23 @@ client.on('spawn', () => {
         version: 'latest',
       });
       console.log('COMMANDED');
-      // 回声留往返时间再走。
+      // 带 flag 的第二个命令：player 来源直跑必须成功（HiddenFromPlayerOrigin 只藏列表），
+      // 独立 uuid 关联它自己的 command_output。
       setTimeout(() => {
-        console.log('LEAVING');
-        leave(0);
-      }, 4000);
+        client.queue('command_request', {
+          command: '/probe-flagged ' + MARK,
+          origin: { type: 'player', uuid: flagId, request_id: '', player_entity_id: client.entityId ?? 0n },
+          internal: false,
+          version: 'latest',
+        });
+        console.log('FLAG-COMMANDED');
+        // 回声留往返时间再走；没有自己的 FLAG-OK 就以失败退出。
+        setTimeout(() => {
+          console.log(sawFlag ? 'FLAG_REPLY_OURS' : 'NO_FLAG_REPLY');
+          console.log('LEAVING');
+          leave(sawFlag ? 0 : 1);
+        }, 4000);
+      }, 2000);
     }, 4000);
   }, 3000);
 });
