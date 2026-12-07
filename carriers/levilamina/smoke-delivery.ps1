@@ -10,6 +10,10 @@
     director, the view, the bus - and the assertions read the view's own members,
     so an empty view fails.
 
+    The same run covers the flag projection and post-dispose dispatch: a flagged command must run
+    from the player and not from `execute as`, and a registration disposed at once must answer
+    `unregistered`.
+
     Prerequisites, all on the operator's side:
       - a server root with LeviLamina and the carrier already deployed;
       - `online-mode=false` and `allow-list=false` in server.properties, because
@@ -110,6 +114,10 @@ $lines = @(
     '  ping -n 2 127.0.0.1 >nul'
     '  echo execute as @e[name=probe_stand] run say hi'
     '  echo execute as @e[name=probe_stand] run probe-cmd 5 np'
+    # 已释放注册与 flag 投影：probe-gone 应答 tombstone；probe-flagged 在 execute as 里必须不跑
+    #（ExecuteDisallowed），它的玩家直跑由 bot 负责。
+    '  echo probe-gone'
+    '  echo execute as @e[name=probe_stand] run probe-flagged np'
     '  echo probe-cmd 7 hello'
     '  ping -n 15 127.0.0.1 >nul'
     '  echo probe-cmd 7 hello'
@@ -237,6 +245,12 @@ $checks = @(
     @{ Name = 'the reply came back to the player'; Ok = ($botText -match '(?m)^CMD-OUT "CMD-OK" ours') },
     @{ Name = 'a throwing handler printed an error'; Ok = ((Get-Content $log -Raw) -match 'probe-cmd: InvalidOperationException: boom') },
     @{ Name = 'a non-player actor origin yields no player'; Ok = ($text -match 'CMD name=\[probe_stand\] count=\[5\] word=\[np\] player=\[null\]') },
+    @{ Name = 'the client sent the flagged command'; Ok = ($botText -match '(?m)^FLAG-COMMANDED') },
+    @{ Name = 'the flagged command ran from the player'; Ok = ($text -match "CMD-FLAG name=\[$BotName\] player=\[$BotName\] mark=\[$mark\]") },
+    @{ Name = 'the flagged reply came back to the player'; Ok = ($botText -match '(?m)^FLAG-OUT "FLAG-OK" ours') },
+    @{ Name = 'ExecuteDisallowed kept the command out of execute as'; Ok = ($text -notmatch 'CMD-FLAG name=\[probe_stand\]') },
+    @{ Name = 'a disposed registration answered unregistered'; Ok = ((Get-Content $log -Raw) -match 'probe-gone: unregistered') },
+    @{ Name = 'the disposed handler never ran'; Ok = ($text -notmatch 'GONE name=') },
     @{ Name = 'server stopped'; Ok = (-not $timedOut -and $serverExit -eq 0) }
 )
 $failed = $false

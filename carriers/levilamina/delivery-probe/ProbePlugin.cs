@@ -43,6 +43,7 @@ public sealed class ProbePlugin : IPlugin
 
     private IDisposable? _dropped;
     private ICommandRegistration? _command;
+    private ICommandRegistration? _flagged;
 
     private static void Run(CommandContext context)
     {
@@ -67,6 +68,24 @@ public sealed class ProbePlugin : IPlugin
             throw new InvalidOperationException("boom");
         }
         context.Reply("CMD-OK");
+    }
+
+    private static void RunFlagged(CommandContext context)
+    {
+        // 必填 mark 读不出来照样就地记异常名。
+        string mark;
+        try
+        {
+            mark = context.GetString("mark");
+        }
+        catch (Exception exception)
+        {
+            L($"FLAG-ERROR={exception.GetType().Name}");
+            return;
+        }
+
+        L($"CMD-FLAG name=[{context.Sender.Name}] player=[{context.Sender.Player?.Name ?? "null"}] mark=[{mark}]");
+        context.Reply("FLAG-OK");
     }
 
     public ValueTask OnLoad(IPluginContext context, CancellationToken token)
@@ -103,6 +122,24 @@ public sealed class ProbePlugin : IPlugin
             ),
             Run
         );
+        // flag 投影与 post-dispose：probe-flagged 必须能从玩家直跑、且被 ExecuteDisallowed 拦在
+        // execute as 之外；probe-gone 注册后立刻释放，之后控制台再跑必须得到 tombstone 应答。
+        _flagged = CommandExtension.Register(
+            new CommandDefinition(
+                "probe-flagged",
+                "flag probe command",
+                CommandPermission.Any,
+                [new CommandArgument("mark", CommandArgumentKind.String)],
+                CommandFlag.NotCheat | CommandFlag.ExecuteDisallowed
+            ),
+            RunFlagged
+        );
+        CommandExtension
+            .Register(
+                new CommandDefinition("probe-gone", "disposed probe command", CommandPermission.Any),
+                context => L($"GONE name=[{context.Sender.Name}]")
+            )
+            .Dispose();
         L("ENABLED");
         return ValueTask.FromResult(PluginHookResult.Allow());
     }
@@ -114,6 +151,8 @@ public sealed class ProbePlugin : IPlugin
     {
         _command?.Dispose();
         _command = null;
+        _flagged?.Dispose();
+        _flagged = null;
         _dropped?.Dispose();
         _dropped = null;
         return ValueTask.CompletedTask;
