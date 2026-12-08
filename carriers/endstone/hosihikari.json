@@ -38,6 +38,10 @@
       {
         "assembly": "Hosihikari.Extension.Async.Endstone.dll",
         "type": "Hosihikari.Extension.Async.Endstone.AsyncServiceComponent"
+      },
+      {
+        "assembly": "Hosihikari.Extension.UI.Endstone.dll",
+        "type": "Hosihikari.Extension.UI.Endstone.UiServiceComponent"
       }
     ],
     "bootstrap": {

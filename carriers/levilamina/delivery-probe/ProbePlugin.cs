@@ -1,6 +1,7 @@
 using Hosihikari;
 using Hosihikari.Extension.Command;
 using Hosihikari.Extension.Event;
+using Hosihikari.Extension.UI;
 
 [assembly: EntryPoint<Probe.ProbePlugin>]
 
@@ -44,6 +45,8 @@ public sealed class ProbePlugin : IPlugin
     private IDisposable? _dropped;
     private ICommandRegistration? _command;
     private ICommandRegistration? _flagged;
+    private ICommandRegistration? _form;
+    private ICommandRegistration? _cancel;
 
     private static void Run(CommandContext context)
     {
@@ -86,6 +89,54 @@ public sealed class ProbePlugin : IPlugin
 
         L($"CMD-FLAG name=[{context.Sender.Name}] player=[{context.Sender.Player?.Name ?? "null"}] mark=[{mark}]");
         context.Reply("FLAG-OK");
+    }
+
+    private static void RunForm(CommandContext context) => ShowForm(context, "probe-form");
+
+    private static void RunCancel(CommandContext context) => ShowForm(context, "probe-cancel");
+
+    private static void ShowForm(CommandContext context, string kind)
+    {
+        // 表单回调晚于命令调用栈到达，Reply 的输出指针到那时已失效，所以回调只写日志。
+        string mark;
+        try
+        {
+            mark = context.GetString("mark");
+        }
+        catch (Exception exception)
+        {
+            L($"FORM-ERROR={exception.GetType().Name} kind=[{kind}]");
+            return;
+        }
+
+        var player = context.Sender.Player;
+        if (player is null)
+        {
+            L($"FORM-ERROR=no-player kind=[{kind}]");
+            return;
+        }
+
+        try
+        {
+            UiExtension.ShowActionForm(
+                player,
+                new ActionFormDefinition(
+                    $"{kind} {mark}",
+                    "Pick one",
+                    [
+                        new ActionButtonDefinition("First"),
+                        new ActionButtonDefinition("Second", "textures/items/apple"),
+                    ]
+                ),
+                response => L($"FORM-SUBMIT kind=[{kind}] index=[{response.ButtonIndex}] mark=[{mark}]"),
+                () => L($"FORM-CLOSE kind=[{kind}] mark=[{mark}]")
+            );
+            L($"FORM-SHOWN kind=[{kind}] name=[{context.Sender.Name}] mark=[{mark}]");
+        }
+        catch (Exception exception)
+        {
+            L($"FORM-ERROR={exception.GetType().Name} kind=[{kind}]");
+        }
     }
 
     public ValueTask OnLoad(IPluginContext context, CancellationToken token)
@@ -140,6 +191,25 @@ public sealed class ProbePlugin : IPlugin
                 context => L($"GONE name=[{context.Sender.Name}]")
             )
             .Dispose();
+        // UI 适配器：表单标题带本轮 mark，bot 收到 modal_form_request 后按 form_id 应答。
+        _form = CommandExtension.Register(
+            new CommandDefinition(
+                "probe-form",
+                "ui probe form",
+                CommandPermission.Any,
+                [new CommandArgument("mark", CommandArgumentKind.String)]
+            ),
+            RunForm
+        );
+        _cancel = CommandExtension.Register(
+            new CommandDefinition(
+                "probe-cancel",
+                "ui probe cancel",
+                CommandPermission.Any,
+                [new CommandArgument("mark", CommandArgumentKind.String)]
+            ),
+            RunCancel
+        );
         L("ENABLED");
         return ValueTask.FromResult(PluginHookResult.Allow());
     }
@@ -153,6 +223,10 @@ public sealed class ProbePlugin : IPlugin
         _command = null;
         _flagged?.Dispose();
         _flagged = null;
+        _form?.Dispose();
+        _form = null;
+        _cancel?.Dispose();
+        _cancel = null;
         _dropped?.Dispose();
         _dropped = null;
         return ValueTask.CompletedTask;

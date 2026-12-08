@@ -276,8 +276,8 @@ jobs:
     permissions:
       contents: read
     env: &pins
-      CAPABILITIES_REF: 3e69c027aadbee2b3c571c4f1b946f31f6288d48
-      BINDING_IDIOMATIC_REF: d69c02264d7b3d81ee2839854a0f8b67281c4821
+      CAPABILITIES_REF: 9ee4c681338c1669748c9080c50ee8f100d1d64e
+      BINDING_IDIOMATIC_REF: 0b8970e17ea02a74f59ca2f741c273132dbda7da
       BINDING_ABI_REF: a8777c568e8ce3fa8b81d0dee34356041e05bba4
       BINDING_ENDSTONE_REF: 2db761fe7266f71b2fb70aa5c4ce8cb0b20d7b60
       BINDING_GENERATOR_REF: 1273c5986ff7cea102b3bfa638458390db2fa77e
@@ -455,7 +455,8 @@ jobs:
               # 没有组件，靠模块初始化器注册；没有别的工程会把它带出来，得自己编。
               'Hosihikari.Extension.Async.LeviLamina',
               'Hosihikari.Extension.Command',
-              'Hosihikari.Extension.Command.LeviLamina')) {
+              'Hosihikari.Extension.Command.LeviLamina',
+              'Hosihikari.Extension.UI.LeviLamina')) {
             dotnet build "$proj\Capabilities\src\$name\$name.csproj" -c Release -o $out -v q --nologo @shared
             if ($LASTEXITCODE -ne 0) { throw "building $name failed" }
           }
