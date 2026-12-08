@@ -24,7 +24,9 @@
       "Hosihikari.Extension.Async.dll",
       "Hosihikari.Extension.Async.LeviLamina.dll",
       "Hosihikari.Extension.Command.dll",
-      "Hosihikari.Extension.Command.LeviLamina.dll"
+      "Hosihikari.Extension.Command.LeviLamina.dll",
+      "Hosihikari.Extension.UI.dll",
+      "Hosihikari.Extension.UI.LeviLamina.dll"
     ],
     "components": [
       {
@@ -38,6 +40,10 @@
       {
         "assembly": "Hosihikari.Extension.Command.LeviLamina.dll",
         "type": "Hosihikari.Extension.Command.LeviLamina.CommandServiceComponent"
+      },
+      {
+        "assembly": "Hosihikari.Extension.UI.LeviLamina.dll",
+        "type": "Hosihikari.Extension.UI.LeviLamina.UiServiceComponent"
       }
     ],
     "bootstrap": {

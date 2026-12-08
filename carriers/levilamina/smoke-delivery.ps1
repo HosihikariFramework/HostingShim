@@ -14,6 +14,9 @@
     from the player and not from `execute as`, and a registration disposed at once must answer
     `unregistered`.
 
+    It also drives the UI adapter: the bot answers a form's second button and then cancels a
+    second form, and the probe must log the submit exactly once and the close.
+
     Prerequisites, all on the operator's side:
       - a server root with LeviLamina and the carrier already deployed;
       - `online-mode=false` and `allow-list=false` in server.properties, because
@@ -84,10 +87,17 @@ $exitFile = Join-Path $server 'smoke-delivery.exit'
 Remove-Item $log, $exitFile -Force -ErrorAction SilentlyContinue
 
 # The server reads commands from stdin; `ping` is the portable sleep. The bot is
-# a separate process, so this only has to outlast it: the driver sends `stop`
-# once the client has had its run.
+# a separate process; the driver waits for the bot's exit file and then sends
+# `stop`, so nothing here depends on a fixed schedule — $runSeconds is only the
+# script-side margin for the shutdown that follows.
 $bootSeconds = if ($env:HOSIHIKARI_SMOKE_DELAY) { [Math]::Max(1, [int]$env:HOSIHIKARI_SMOKE_DELAY) } else { 45 }
 $runSeconds = if ($env:HOSIHIKARI_SMOKE_WATCH) { [Math]::Max(30, [int]$env:HOSIHIKARI_SMOKE_WATCH) } else { 75 }
+$botOut = Join-Path $server 'smoke-delivery.bot.log'
+$botExit = Join-Path $server 'smoke-delivery.bot.exit'
+Remove-Item $botOut, $botExit -Force -ErrorAction SilentlyContinue
+# cmd writes the exit code itself: Start-Process.ExitCode on a redirected node
+# process is unreliable with the ESM loader. The files are declared here because
+# the server driver waits for the exit file before it sends `stop`.
 $driver = Join-Path $env:TEMP 'hosihikari-levilamina-delivery.cmd'
 $lines = @(
     '@echo off'
@@ -122,7 +132,10 @@ $lines = @(
     '  ping -n 15 127.0.0.1 >nul'
     '  echo probe-cmd 7 hello'
     '  echo probe-cmd 8 boom'
-    '  ping -n ' + $runSeconds + ' 127.0.0.1 >nul & echo stop'
+    # 客户端只在收到表单请求后才应答、答完才退出；驱动等它的退出文件再停服。
+    '  powershell -NoProfile -Command "while (-not (Test-Path ''' + $botExit + ''')) { Start-Sleep -Milliseconds 250 }"'
+    '  ping -n 3 127.0.0.1 >nul'
+    '  echo stop'
     ') | "' + $exe + '" > "' + $log + '" 2>&1'
     'set SERVER_EXIT=%ERRORLEVEL%'
     'echo %SERVER_EXIT% > "' + $exitFile + '"'
@@ -163,23 +176,26 @@ $env:BDS_BOT_NAME = $BotName
 $mark = [guid]::NewGuid().ToString('N').Substring(0, 8)
 $env:BDS_BOT_MARK = $mark
 if (-not $env:HOSIHIKARI_BOT_MODULES) {
+    & $stopRun
     throw 'set HOSIHIKARI_BOT_MODULES to the directory holding node_modules with bedrock-protocol'
 }
 $env:HOSIHIKARI_BOT_MODULES = (Resolve-Path $env:HOSIHIKARI_BOT_MODULES).Path
-$botOut = Join-Path $server 'smoke-delivery.bot.log'
-$botExit = Join-Path $server 'smoke-delivery.bot.exit'
-Remove-Item $botOut, $botExit -Force -ErrorAction SilentlyContinue
-# cmd writes the exit code itself: Start-Process.ExitCode on a redirected node
-# process is unreliable with the ESM loader.
 $botDriver = Join-Path $env:TEMP 'hosihikari-delivery-bot.cmd'
-Set-Content -Path $botDriver -Encoding ASCII -Value @(
-    '@echo off'
-    '"' + (Get-Command node).Source + '" "' + (Join-Path $probe 'bot.mjs') + '" > "' + $botOut + '" 2>&1'
-    'echo %ERRORLEVEL% > "' + $botExit + '"'
-)
-$bot = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', "`"$botDriver`"" `
-    -WorkingDirectory $probe -WindowStyle Hidden -PassThru
-if (-not $bot.WaitForExit(90000)) {
+# The driver waits for the exit file; a throw before the bot exists must stop it first.
+try {
+    Set-Content -Path $botDriver -Encoding ASCII -Value @(
+        '@echo off'
+        '"' + (Get-Command node).Source + '" "' + (Join-Path $probe 'bot.mjs') + '" > "' + $botOut + '" 2>&1'
+        'echo %ERRORLEVEL% > "' + $botExit + '"'
+    )
+    $bot = Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', "`"$botDriver`"" `
+        -WorkingDirectory $probe -WindowStyle Hidden -PassThru
+}
+catch {
+    & $stopRun
+    throw
+}
+if (-not $bot.WaitForExit(150000)) {
     & taskkill /PID $bot.Id /T /F 2>&1 | Out-Null
     & $stopRun
     throw 'the client did not finish in time'
@@ -251,6 +267,17 @@ $checks = @(
     @{ Name = 'ExecuteDisallowed kept the command out of execute as'; Ok = ($text -notmatch 'CMD-FLAG name=\[probe_stand\]') },
     @{ Name = 'a disposed registration answered unregistered'; Ok = ((Get-Content $log -Raw) -match 'probe-gone: unregistered') },
     @{ Name = 'the disposed handler never ran'; Ok = ($text -notmatch 'GONE name=') },
+    @{ Name = 'the client asked for a form'; Ok = ($botText -match '(?m)^FORM-COMMANDED') },
+    @{ Name = 'the form request reached the client'; Ok = ($botText -match ('(?m)^FORM-REQUEST .* kind=\[form\].* title="probe-form ' + [regex]::Escape($mark) + '".* ours')) },
+    @{ Name = 'the form carried both buttons'; Ok = ($botText -match '(?m)^FORM-REQUEST .* kind=\[form\].* buttons=\[2\].* ours') },
+    @{ Name = 'the form was served to the player'; Ok = ($text -match "FORM-SHOWN kind=\[probe-form\] name=\[$BotName\] mark=\[$mark\]") },
+    @{ Name = 'the clicked button reached the plugin'; Ok = ($text -match "FORM-SUBMIT kind=\[probe-form\] index=\[1\] mark=\[$mark\]") },
+    @{ Name = 'the submit fired exactly once'; Ok = (([regex]::Matches($text, 'FORM-SUBMIT ')).Count -eq 1) },
+    @{ Name = 'the client asked to cancel'; Ok = ($botText -match '(?m)^CANCEL-COMMANDED') },
+    @{ Name = 'the cancel request reached the client'; Ok = ($botText -match ('(?m)^FORM-REQUEST .* kind=\[cancel\].* title="probe-cancel ' + [regex]::Escape($mark) + '".* ours')) },
+    @{ Name = 'the cancel surfaced as close'; Ok = ($text -match "FORM-CLOSE kind=\[probe-cancel\] mark=\[$mark\]") },
+    @{ Name = 'no form error'; Ok = ($text -notmatch 'FORM-ERROR') },
+    @{ Name = 'the client answered both forms'; Ok = ($botText -match '(?m)^FORMS_DONE') },
     @{ Name = 'server stopped'; Ok = (-not $timedOut -and $serverExit -eq 0) }
 )
 $failed = $false

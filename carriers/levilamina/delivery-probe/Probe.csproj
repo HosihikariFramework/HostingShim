@@ -34,5 +34,10 @@
       Private="false"
       ExcludeAssets="runtime"
     />
+    <ProjectReference
+      Include="../../../../../Projection/Capabilities/src/Hosihikari.Extension.UI/Hosihikari.Extension.UI.csproj"
+      Private="false"
+      ExcludeAssets="runtime"
+    />
   </ItemGroup>
 </Project>

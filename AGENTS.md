@@ -46,6 +46,8 @@ report `ENABLED` before connecting anyone. The root's `bedrock_runtime_data` has
 delay-load miss there escapes as an uncatchable SEH that kills the server mid-command.
 The same smoke covers the flag projection (`probe-flagged` runs from the player and not from
 `execute as`) and post-dispose dispatch (`probe-gone` answers `unregistered`).
+The UI adapter rides it too: the bot answers a form's second button and cancels a second form, and the
+probe must log the submit once and the close with no `FORM-ERROR`.
 
 ## Invariants
 
