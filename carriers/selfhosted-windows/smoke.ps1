@@ -84,8 +84,11 @@ Send 'hosihikari list'
 Send 'hosihikari enable alpha'
 Send 'hosihikari enable nope'
 Send 'hosihikari wat'
+Send 'tickingarea add 0 0 0 1 1 1 smoke_cmd'
+Start-Sleep -Seconds 5
 Send 'summon armor_stand probe_stand'
 Send 'execute as @e[name=probe_stand] run hosihikari list'
+Send 'tickingarea remove smoke_cmd'
 
 $process.StandardInput.WriteLine('stop')
 $process.StandardInput.Close()
@@ -117,22 +120,22 @@ if ($text -match ('\[hosihikari\] ' + $failedZh)) { Fail 'the launcher or shim r
 if ($text -match 'Unhandled exception') { Fail 'the server died' }
 if ($text -notmatch 'Quit correctly') { Fail 'server did not stop cleanly' }
 
-if ($text -notmatch '(?m)^alpha 1\.0\.0 Loaded enabled plugin') { Fail 'list did not show alpha enabled' }
-if ($text -notmatch '(?m)^beta 1\.0\.0 Loaded enabled plugin') { Fail 'list did not show beta enabled' }
-if ($text -notmatch '(?m)^ok: disable alpha') { Fail 'disable alpha was not ok' }
-if ($text -notmatch '(?m)^alpha 1\.0\.0 Loaded disabled plugin') { Fail 'list did not show alpha disabled' }
-if ($text -notmatch '(?m)^ok: enable alpha') { Fail 'enable alpha was not ok' }
+if ($text -notmatch '(?m)^(?:\[\d{4}-\d\d-\d\d [\d:]+ (?:INFO|WARN|ERROR)\] )?alpha 1\.0\.0 Loaded enabled plugin') { Fail 'list did not show alpha enabled' }
+if ($text -notmatch '(?m)^(?:\[\d{4}-\d\d-\d\d [\d:]+ (?:INFO|WARN|ERROR)\] )?beta 1\.0\.0 Loaded enabled plugin') { Fail 'list did not show beta enabled' }
+if ($text -notmatch '(?m)^(?:\[\d{4}-\d\d-\d\d [\d:]+ (?:INFO|WARN|ERROR)\] )?ok: disable alpha') { Fail 'disable alpha was not ok' }
+if ($text -notmatch '(?m)^(?:\[\d{4}-\d\d-\d\d [\d:]+ (?:INFO|WARN|ERROR)\] )?alpha 1\.0\.0 Loaded disabled plugin') { Fail 'list did not show alpha disabled' }
+if ($text -notmatch '(?m)^(?:\[\d{4}-\d\d-\d\d [\d:]+ (?:INFO|WARN|ERROR)\] )?ok: enable alpha') { Fail 'enable alpha was not ok' }
 if ($text -notmatch 'required by: beta') { Fail 'unload alpha was not blocked by beta' }
 if ($loader -and $text -notmatch 'loader is pinned until restart') { Fail 'unload of the loader was not refused as pinned' }
-if ($text -notmatch '(?m)^ok: unload beta') { Fail 'unload beta was not ok' }
-if ($text -notmatch '(?m)^ok: reload alpha') { Fail 'reload alpha was not ok' }
-if ($text -notmatch '(?m)^ok: unload alpha') { Fail 'unload alpha was not ok' }
-if ($text -notmatch '(?m)^ok: load alpha') { Fail 'load alpha was not ok' }
-if ($text -notmatch '(?m)^alpha 1\.0\.0 Loaded disabled plugin') { Fail 'load did not leave alpha disabled' }
-if ($text -notmatch '(?m)^enable nope: not loaded') { Fail 'unknown name was not reported as not loaded' }
-if ($text -notmatch '(?m)^usage: hosihikari <list') { Fail 'unknown verb did not print usage' }
-if ($text -notmatch '(?s)execute as @e\[name=probe_stand\] run hosihikari list.*?alpha 1\.0\.0 Loaded enabled plugin') {
-    Fail 'execute as did not run the command'
+if ($text -notmatch '(?m)^(?:\[\d{4}-\d\d-\d\d [\d:]+ (?:INFO|WARN|ERROR)\] )?ok: unload beta') { Fail 'unload beta was not ok' }
+if ($text -notmatch '(?m)^(?:\[\d{4}-\d\d-\d\d [\d:]+ (?:INFO|WARN|ERROR)\] )?ok: reload alpha') { Fail 'reload alpha was not ok' }
+if ($text -notmatch '(?m)^(?:\[\d{4}-\d\d-\d\d [\d:]+ (?:INFO|WARN|ERROR)\] )?ok: unload alpha') { Fail 'unload alpha was not ok' }
+if ($text -notmatch '(?m)^(?:\[\d{4}-\d\d-\d\d [\d:]+ (?:INFO|WARN|ERROR)\] )?ok: load alpha') { Fail 'load alpha was not ok' }
+if ($text -notmatch '(?m)^(?:\[\d{4}-\d\d-\d\d [\d:]+ (?:INFO|WARN|ERROR)\] )?alpha 1\.0\.0 Loaded disabled plugin') { Fail 'load did not leave alpha disabled' }
+if ($text -notmatch '(?m)^(?:\[\d{4}-\d\d-\d\d [\d:]+ (?:INFO|WARN|ERROR)\] )?enable nope: not loaded') { Fail 'unknown name was not reported as not loaded' }
+if ($text -notmatch '(?m)^(?:\[\d{4}-\d\d-\d\d [\d:]+ (?:INFO|WARN|ERROR)\] )?usage: hosihikari <list') { Fail 'unknown verb did not print usage' }
+if ($text -notmatch '(?s)Object successfully summoned.*?alpha 1\.0\.0 Loaded enabled plugin') {
+    Fail 'execute as did not run the command (no list output after the summon)'
 }
 
 Write-Host "PASS  self-hosted Windows live smoke; log at $log"
