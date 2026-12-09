@@ -52,6 +52,22 @@ button), then a message form (`Button2`), a modal form (`Upper`) and a cancel. T
 log the element order, exactly one update, and a dead handle inside every callback, with no
 `FORM-ERROR`.
 
+`carriers\endstone\smoke-delivery.ps1` is the Endstone counterpart. It deploys
+`carriers/endstone/delivery-probe/`, waits for the probe to report `EVENTS-READY`, drives a real
+client through join, chat write-back, cancel-silence, leave and the same element/message/modal/
+cancel chain, then requires a clean stop. The enable order here is inverted: the event publisher
+attaches its listeners in the carrier's own enable, which may run after the probe's, so the probe
+polls `EventExtension.IsAvailable` on the scheduler and the script gates the client on
+`EVENTS-READY`, not `ENABLED`. There is no command adapter, so the client raises everything
+through chat lines (`rewrite-me`, `cancel-me`, `go-form`, `go-message`, `go-modal`, `go-cancel`)
+that the probe dispatches by prefix. Endstone has no form update: exactly one `UPDATE-REFUSED` is
+expected and any `server_settings_response` is an `UPDATE-UNEXPECTED`; every callback must still
+see a dead handle. The bot is expected on the root's NetherNet transport: it pings first,
+forwards the advertised transport and network id, and overrides the login protocol while keeping
+the nearest data version. Endstone 0.11.16 exits `-1` on a clean stop, so `Quit correctly` is
+accepted. `ENDSTONE_EXE`, `HOSIHIKARI_BOT_MODULES`, `online-mode=false` and `allow-list=false`
+are prerequisites.
+
 ## Invariants
 
 - All C++ is formatted with the repo's `.clang-format` (clang-format 23). Run
