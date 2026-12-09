@@ -159,7 +159,7 @@ jobs:
             $core = (gh release list --repo HosihikariFramework/PluginManager --limit 50 --json tagName --jq '[.[] | select(.tagName | test("^v[0-9]"))][0].tagName') -replace '^v', ''
           }
           Set-Location $env:SERVER
-          lip install github.com/LiteLDev/LeviLamina@26.60.12
+          lip install github.com/LiteLDev/LeviLamina@26.60.14
           Invoke-WebRequest -Uri "https://github.com/HosihikariFramework/HostingShim/releases/download/v$shim/hosihikari-levilamina-windows-x64.zip" -OutFile "$env:RUNNER_TEMP\shim.zip"
           Expand-Archive -Path "$env:RUNNER_TEMP\shim.zip" -DestinationPath $env:SERVER -Force
           Invoke-WebRequest -Uri "https://github.com/HosihikariFramework/PluginManager/releases/download/v$core/hosihikari-core-$core.zip" -OutFile "$env:RUNNER_TEMP\core.zip"

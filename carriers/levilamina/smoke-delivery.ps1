@@ -14,8 +14,10 @@
     from the player and not from `execute as`, and a registration disposed at once must answer
     `unregistered`.
 
-    It also drives the UI adapter: the bot answers a form's second button and then cancels a
-    second form, and the probe must log the submit exactly once and the close.
+    It also drives the UI adapter: the probe shows an element-bearing action form and re-sends
+    it with an update; the bot answers only the update's own new form id with the second
+    element button, then a message form, a modal form and a cancel, and the probe must log the
+    element order, exactly one update, a dead handle in every callback, and the close.
 
     Prerequisites, all on the operator's side:
       - a server root with LeviLamina and the carrier already deployed;
@@ -240,6 +242,12 @@ $botText = if (Test-Path $botOut) { Get-Content $botOut -Raw } else { '' }
 # Only lines carrying this run's mark: the text event also carries system and
 # translated messages, which would otherwise read as extra lines.
 $clientTexts = ([regex]::Matches($botText, "(?m)^TEXT .*$([regex]::Escape($mark))")).Count
+$initialId = ''
+$idMatch = [regex]::Match($botText, '(?m)^FORM-REQUEST id=\[([^\]]+)\] kind=\[form\]')
+if ($idMatch.Success) { $initialId = $idMatch.Groups[1].Value }
+$updateId = ''
+$updateMatch = [regex]::Match($botText, '(?m)^FORM-UPDATE-CONFIRMED old=\[[^\]]*\] new=\[([^\]]+)\]')
+if ($updateMatch.Success) { $updateId = $updateMatch.Groups[1].Value }
 $checks = @(
     @{ Name = 'probe was enabled'; Ok = ($text -match 'ENABLED') },
     @{ Name = 'join reached the plugin'; Ok = ($text -match "JOIN name=\[$BotName\]") },
@@ -269,15 +277,32 @@ $checks = @(
     @{ Name = 'the disposed handler never ran'; Ok = ($text -notmatch 'GONE name=') },
     @{ Name = 'the client asked for a form'; Ok = ($botText -match '(?m)^FORM-COMMANDED') },
     @{ Name = 'the form request reached the client'; Ok = ($botText -match ('(?m)^FORM-REQUEST .* kind=\[form\].* title="probe-form ' + [regex]::Escape($mark) + '".* ours')) },
-    @{ Name = 'the form carried both buttons'; Ok = ($botText -match '(?m)^FORM-REQUEST .* kind=\[form\].* buttons=\[2\].* ours') },
+    @{ Name = 'the form carried the element order'; Ok = ($botText -match '(?m)^FORM-REQUEST .* kind=\[form\].* elements=\[header,label,divider,button,button\].* ours') },
+    @{ Name = 'the client accepted the element order'; Ok = ($botText -match '(?m)^ELEMENTS-OK') },
     @{ Name = 'the form was served to the player'; Ok = ($text -match "FORM-SHOWN kind=\[probe-form\] name=\[$BotName\] mark=\[$mark\]") },
+    @{ Name = 'the shown handle is live'; Ok = ($text -match "HANDLE-LIVE=\[True\] kind=\[probe-form\] mark=\[$mark\]") },
+    @{ Name = 'the form supports update'; Ok = ($text -match "SUPPORTS-UPDATE=\[True\] kind=\[probe-form\] mark=\[$mark\]") },
+    @{ Name = 'the probe issued exactly one update'; Ok = (([regex]::Matches($text, 'UPDATE-ISSUED kind=\[probe-form\]')).Count -eq 1 -and $text -notmatch 'UPDATE-SKIPPED') },
+    @{ Name = 'the cancel form issued no update'; Ok = ($text -notmatch 'UPDATE-ISSUED kind=\[probe-cancel\]') },
+    @{ Name = 'the update reached the client'; Ok = ($botText -match ('(?m)^FORM-UPDATE .* ours')) },
+    @{ Name = 'the update carried a new form id'; Ok = ($botText -match '(?m)^FORM-UPDATE-CONFIRMED' -and $botText -notmatch 'UPDATE-SAME-ID') },
+    @{ Name = 'the update id differs from the initial id'; Ok = ($initialId -ne '' -and $updateId -ne '' -and $initialId -ne $updateId) },
     @{ Name = 'the clicked button reached the plugin'; Ok = ($text -match "FORM-SUBMIT kind=\[probe-form\] index=\[1\] mark=\[$mark\]") },
     @{ Name = 'the submit fired exactly once'; Ok = (([regex]::Matches($text, 'FORM-SUBMIT ')).Count -eq 1) },
+    @{ Name = 'the submit callback saw the dead handle'; Ok = ($text -match "HANDLE-LIVE=\[False\] kind=\[probe-form\] mark=\[$mark\]") },
+    @{ Name = 'the message form was served'; Ok = ($text -match "FORM-SHOWN kind=\[probe-message\] name=\[$BotName\] mark=\[$mark\]") },
+    @{ Name = 'the message submit named Button2'; Ok = ($text -match "FORM-MESSAGE-SUBMIT button=\[Button2\] mark=\[$mark\]") },
+    @{ Name = 'the message submit fired once'; Ok = (([regex]::Matches($text, 'FORM-MESSAGE-SUBMIT ')).Count -eq 1) },
+    @{ Name = 'the message callback saw the dead handle'; Ok = ($text -match "HANDLE-LIVE=\[False\] kind=\[probe-message\] mark=\[$mark\]") },
+    @{ Name = 'the modal form was served'; Ok = ($text -match "FORM-SHOWN kind=\[probe-modal\] name=\[$BotName\] mark=\[$mark\]") },
+    @{ Name = 'the modal submit named Upper'; Ok = ($text -match "FORM-MODAL-SUBMIT button=\[Upper\] mark=\[$mark\]") },
+    @{ Name = 'the modal submit fired once'; Ok = (([regex]::Matches($text, 'FORM-MODAL-SUBMIT ')).Count -eq 1) },
+    @{ Name = 'the modal callback saw the dead handle'; Ok = ($text -match "HANDLE-LIVE=\[False\] kind=\[probe-modal\] mark=\[$mark\]") },
     @{ Name = 'the client asked to cancel'; Ok = ($botText -match '(?m)^CANCEL-COMMANDED') },
     @{ Name = 'the cancel request reached the client'; Ok = ($botText -match ('(?m)^FORM-REQUEST .* kind=\[cancel\].* title="probe-cancel ' + [regex]::Escape($mark) + '".* ours')) },
     @{ Name = 'the cancel surfaced as close'; Ok = ($text -match "FORM-CLOSE kind=\[probe-cancel\] mark=\[$mark\]") },
     @{ Name = 'no form error'; Ok = ($text -notmatch 'FORM-ERROR') },
-    @{ Name = 'the client answered both forms'; Ok = ($botText -match '(?m)^FORMS_DONE') },
+    @{ Name = 'the client answered every form'; Ok = ($botText -match '(?m)^FORMS_DONE') },
     @{ Name = 'server stopped'; Ok = (-not $timedOut -and $serverExit -eq 0) }
 )
 $failed = $false
