@@ -334,6 +334,12 @@ jobs:
           #endif
           "@ | Set-Content $header -Encoding utf8NoBOM
 
+      - name: Endstone 头依赖
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & "$env:GITHUB_WORKSPACE\Projection\Binding.Generator\frontend\fetch-endstone-deps.ps1"
+
       - name: 构建 Endstone 绑定垫片
         shell: pwsh
         run: |
