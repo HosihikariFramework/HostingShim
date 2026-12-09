@@ -25,10 +25,18 @@ namespace Probe;
 ///
 /// 另订一个聊天处理器并在 <c>OnEnable</c> 里释放，它必须一次都不触发 —— 用来证明
 /// 释放掉的订阅确实停止投递，而不是计数器被随便什么东西打满。
+///
+/// 表单链路分四步、由 bot 串行驱动：动作表单（元素 0=header、1=label、2=divider、
+/// 3/4=按钮）先不发应答，等探针 500ms 后 <c>TryUpdate</c> 换新 id 再应答更新包；然后
+/// probe-message 回 1、probe-modal 回 true、probe-cancel 回 closed。回调里先记
+/// <c>HANDLE-LIVE=[false]</c>：要证明应答那一刻句柄已经死了。
 /// </remarks>
 public sealed class ProbePlugin : IPlugin
 {
     private static string _log = "";
+
+    private static readonly List<IFormHandle> _handles = [];
+    private static readonly List<Timer> _timers = [];
 
     private static void L(string line)
     {
@@ -42,10 +50,28 @@ public sealed class ProbePlugin : IPlugin
         }
     }
 
+    private static void Track(IFormHandle handle)
+    {
+        lock (_handles)
+        {
+            _handles.Add(handle);
+        }
+    }
+
+    private static void Track(Timer timer)
+    {
+        lock (_timers)
+        {
+            _timers.Add(timer);
+        }
+    }
+
     private IDisposable? _dropped;
     private ICommandRegistration? _command;
     private ICommandRegistration? _flagged;
     private ICommandRegistration? _form;
+    private ICommandRegistration? _message;
+    private ICommandRegistration? _modal;
     private ICommandRegistration? _cancel;
 
     private static void Run(CommandContext context)
@@ -93,19 +119,32 @@ public sealed class ProbePlugin : IPlugin
 
     private static void RunForm(CommandContext context) => ShowForm(context, "probe-form");
 
+    private static void RunMessage(CommandContext context) => ShowMessage(context);
+
+    private static void RunModal(CommandContext context) => ShowModal(context);
+
     private static void RunCancel(CommandContext context) => ShowForm(context, "probe-cancel");
 
-    private static void ShowForm(CommandContext context, string kind)
+    private static bool TryMark(CommandContext context, string kind, out string mark)
     {
-        // 表单回调晚于命令调用栈到达，Reply 的输出指针到那时已失效，所以回调只写日志。
-        string mark;
         try
         {
             mark = context.GetString("mark");
+            return true;
         }
         catch (Exception exception)
         {
             L($"FORM-ERROR={exception.GetType().Name} kind=[{kind}]");
+            mark = "";
+            return false;
+        }
+    }
+
+    private static void ShowForm(CommandContext context, string kind)
+    {
+        // 表单回调晚于命令调用栈到达，Reply 的输出指针到那时已失效，所以回调只写日志。
+        if (!TryMark(context, kind, out var mark))
+        {
             return;
         }
 
@@ -118,24 +157,142 @@ public sealed class ProbePlugin : IPlugin
 
         try
         {
-            UiExtension.ShowActionForm(
+            IFormHandle handle = null!;
+            handle = UiExtension.ShowActionForm(
                 player,
                 new ActionFormDefinition(
                     $"{kind} {mark}",
                     "Pick one",
                     [
+                        new ActionFormHeaderDefinition("Head"),
+                        new ActionFormLabelDefinition("Label"),
+                        new ActionFormDividerDefinition(),
                         new ActionButtonDefinition("First"),
                         new ActionButtonDefinition("Second", "textures/items/apple"),
                     ]
                 ),
-                response => L($"FORM-SUBMIT kind=[{kind}] index=[{response.ButtonIndex}] mark=[{mark}]"),
+                response =>
+                {
+                    L($"HANDLE-LIVE=[{handle.IsLive}] kind=[{kind}] mark=[{mark}]");
+                    L($"FORM-SUBMIT kind=[{kind}] index=[{response.ButtonIndex}] mark=[{mark}]");
+                },
                 () => L($"FORM-CLOSE kind=[{kind}] mark=[{mark}]")
             );
+            Track(handle);
             L($"FORM-SHOWN kind=[{kind}] name=[{context.Sender.Name}] mark=[{mark}]");
+            L($"HANDLE-LIVE=[{handle.IsLive}] kind=[{kind}] mark=[{mark}]");
+            L($"SUPPORTS-UPDATE=[{handle.SupportsUpdate}] kind=[{kind}] mark=[{mark}]");
+
+            // 只给 probe-form 发更新：客户端要先收到并能打开初始包，更新才找得到 viewer，
+            // 本地半秒足够一个往返。取消表单随后就被应答，不排更新。
+            if (kind == "probe-form")
+            {
+                var timer = new Timer(_ =>
+                {
+                    try
+                    {
+                        L(handle.TryUpdate("Updated body")
+                            ? $"UPDATE-ISSUED kind=[{kind}] mark=[{mark}]"
+                            : $"UPDATE-SKIPPED kind=[{kind}] mark=[{mark}]");
+                    }
+                    catch (Exception exception)
+                    {
+                        L($"FORM-ERROR={exception.GetType().Name} kind=[{kind}]");
+                    }
+                });
+                timer.Change(500, Timeout.Infinite);
+                Track(timer);
+            }
         }
         catch (Exception exception)
         {
             L($"FORM-ERROR={exception.GetType().Name} kind=[{kind}]");
+        }
+    }
+
+    private static void ShowMessage(CommandContext context)
+    {
+        if (!TryMark(context, "probe-message", out var mark))
+        {
+            return;
+        }
+
+        var player = context.Sender.Player;
+        if (player is null)
+        {
+            L("FORM-ERROR=no-player kind=[probe-message]");
+            return;
+        }
+
+        try
+        {
+            IFormHandle handle = null!;
+            handle = UiExtension.ShowMessageForm(
+                player,
+                new MessageFormDefinition(
+                    $"probe-message {mark}",
+                    "Choose one",
+                    "Yes",
+                    "No",
+                    () => L($"FORM-CLOSE kind=[probe-message] mark=[{mark}]")
+                ),
+                response =>
+                {
+                    L($"HANDLE-LIVE=[{handle.IsLive}] kind=[probe-message] mark=[{mark}]");
+                    L($"FORM-MESSAGE-SUBMIT button=[{response.Button}] mark=[{mark}]");
+                }
+            );
+            Track(handle);
+            L($"FORM-SHOWN kind=[probe-message] name=[{context.Sender.Name}] mark=[{mark}]");
+            L($"HANDLE-LIVE=[{handle.IsLive}] kind=[probe-message] mark=[{mark}]");
+            L($"SUPPORTS-UPDATE=[{handle.SupportsUpdate}] kind=[probe-message] mark=[{mark}]");
+        }
+        catch (Exception exception)
+        {
+            L($"FORM-ERROR={exception.GetType().Name} kind=[probe-message]");
+        }
+    }
+
+    private static void ShowModal(CommandContext context)
+    {
+        if (!TryMark(context, "probe-modal", out var mark))
+        {
+            return;
+        }
+
+        var player = context.Sender.Player;
+        if (player is null)
+        {
+            L("FORM-ERROR=no-player kind=[probe-modal]");
+            return;
+        }
+
+        try
+        {
+            IFormHandle handle = null!;
+            handle = UiExtension.ShowModalForm(
+                player,
+                new ModalFormDefinition(
+                    $"probe-modal {mark}",
+                    "Confirm?",
+                    "Confirm",
+                    "Decline",
+                    () => L($"FORM-CLOSE kind=[probe-modal] mark=[{mark}]")
+                ),
+                response =>
+                {
+                    L($"HANDLE-LIVE=[{handle.IsLive}] kind=[probe-modal] mark=[{mark}]");
+                    L($"FORM-MODAL-SUBMIT button=[{response.Button}] mark=[{mark}]");
+                }
+            );
+            Track(handle);
+            L($"FORM-SHOWN kind=[probe-modal] name=[{context.Sender.Name}] mark=[{mark}]");
+            L($"HANDLE-LIVE=[{handle.IsLive}] kind=[probe-modal] mark=[{mark}]");
+            L($"SUPPORTS-UPDATE=[{handle.SupportsUpdate}] kind=[probe-modal] mark=[{mark}]");
+        }
+        catch (Exception exception)
+        {
+            L($"FORM-ERROR={exception.GetType().Name} kind=[probe-modal]");
         }
     }
 
@@ -191,7 +348,7 @@ public sealed class ProbePlugin : IPlugin
                 context => L($"GONE name=[{context.Sender.Name}]")
             )
             .Dispose();
-        // UI 适配器：表单标题带本轮 mark，bot 收到 modal_form_request 后按 form_id 应答。
+        // UI 适配器：标题带本轮 mark，bot 收到请求后按自己的 kind 应答。
         _form = CommandExtension.Register(
             new CommandDefinition(
                 "probe-form",
@@ -200,6 +357,24 @@ public sealed class ProbePlugin : IPlugin
                 [new CommandArgument("mark", CommandArgumentKind.String)]
             ),
             RunForm
+        );
+        _message = CommandExtension.Register(
+            new CommandDefinition(
+                "probe-message",
+                "ui probe message form",
+                CommandPermission.Any,
+                [new CommandArgument("mark", CommandArgumentKind.String)]
+            ),
+            RunMessage
+        );
+        _modal = CommandExtension.Register(
+            new CommandDefinition(
+                "probe-modal",
+                "ui probe modal form",
+                CommandPermission.Any,
+                [new CommandArgument("mark", CommandArgumentKind.String)]
+            ),
+            RunModal
         );
         _cancel = CommandExtension.Register(
             new CommandDefinition(
@@ -225,10 +400,30 @@ public sealed class ProbePlugin : IPlugin
         _flagged = null;
         _form?.Dispose();
         _form = null;
+        _message?.Dispose();
+        _message = null;
+        _modal?.Dispose();
+        _modal = null;
         _cancel?.Dispose();
         _cancel = null;
         _dropped?.Dispose();
         _dropped = null;
+        lock (_timers)
+        {
+            foreach (var timer in _timers)
+            {
+                timer.Dispose();
+            }
+            _timers.Clear();
+        }
+        lock (_handles)
+        {
+            foreach (var handle in _handles)
+            {
+                handle.Dispose();
+            }
+            _handles.Clear();
+        }
         return ValueTask.CompletedTask;
     }
 
