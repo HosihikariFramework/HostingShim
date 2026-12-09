@@ -84,9 +84,9 @@ Send 'hosihikari list'
 Send 'hosihikari enable alpha'
 Send 'hosihikari enable nope'
 Send 'hosihikari wat'
-Send 'tickingarea add 0 0 0 1 1 1 smoke_cmd'
-Start-Sleep -Seconds 5
-Send 'summon armor_stand probe_stand'
+Send 'tickingarea add 0 0 0 16 16 16 smoke_cmd'
+Start-Sleep -Seconds 8
+Send 'summon armor_stand probe_stand 8 64 8'
 Send 'execute as @e[name=probe_stand] run hosihikari list'
 Send 'tickingarea remove smoke_cmd'
 

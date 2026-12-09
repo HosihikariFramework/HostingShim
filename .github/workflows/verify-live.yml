@@ -455,8 +455,8 @@ jobs:
             if (-not (Test-Path (Join-Path $server "plugins/hosihikari/$name"))) { throw "missing $name" }
           }
 
-          $loader = (gh release list --repo HosihikariFramework/PluginLoader.CSharp --limit 50 --json tagName --jq '[.[] | select(.tagName | test("^v[0-9]"))][0].tagName') -replace '^v', ''
-          Invoke-WebRequest -Uri "https://github.com/HosihikariFramework/PluginLoader.CSharp/releases/download/v$loader/hosihikari-csharp-$loader.zip" -OutFile "$env:RUNNER_TEMP\loader.zip"
+          $loader = (gh release list --repo HosihikariFramework/CSharpLoader --limit 50 --json tagName --jq '[.[] | select(.tagName | test("^v[0-9]"))][0].tagName') -replace '^v', ''
+          Invoke-WebRequest -Uri "https://github.com/HosihikariFramework/CSharpLoader/releases/download/v$loader/hosihikari-csharp-$loader.zip" -OutFile "$env:RUNNER_TEMP\loader.zip"
           Expand-Archive -Path "$env:RUNNER_TEMP\loader.zip" -DestinationPath $server -Force
 
           foreach ($fixture in @('alpha', 'beta')) {
