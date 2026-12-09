@@ -10,7 +10,24 @@
   "description": "Self-hosted Windows carrier for the Hosihikari framework.",
   "author": "HosihikariFramework",
   "carrier": {
-    "sharedAssemblies": [],
-    "components": []
+    "sharedAssemblies": [
+      "Hosihikari.Binding.Abi.dll",
+      "Hosihikari.Binding.Bedrock.Interop.dll",
+      "Hosihikari.Carrier.dll",
+      "Hosihikari.Extension.Abstractions.dll",
+      "Hosihikari.Extension.Command.dll",
+      "Hosihikari.Extension.Command.Bedrock.dll",
+      "Hosihikari.Carrier.SelfHosted.Management.dll"
+    ],
+    "components": [
+      {
+        "assembly": "Hosihikari.Extension.Command.Bedrock.dll",
+        "type": "Hosihikari.Extension.Command.Bedrock.CommandServiceComponent"
+      },
+      {
+        "assembly": "Hosihikari.Carrier.SelfHosted.Management.dll",
+        "type": "Hosihikari.Carrier.SelfHosted.Management.ManagementServiceComponent"
+      }
+    ]
   }
 }

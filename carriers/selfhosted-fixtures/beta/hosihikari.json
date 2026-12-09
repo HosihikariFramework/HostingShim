@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "name": "beta",
+  "entry": "Beta.dll",
+  "version": "1.0.0",
+  "loader": "assembly",
+  "kind": "plugin",
+  "apiVersion": 3,
+  "dependencies": [
+    {
+      "name": "hosihikari"
+    },
+    {
+      "name": "alpha"
+    }
+  ],
+  "description": "Self-hosted smoke fixture that depends on alpha.",
+  "author": "HosihikariFramework"
+}

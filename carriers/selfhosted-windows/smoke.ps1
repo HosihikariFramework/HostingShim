@@ -3,14 +3,17 @@
 
     Usage: pwsh ./smoke.ps1 -ServerRoot <server root> [-DelaySeconds 60]
 
-    Starts through the launcher, asks the server to stop, and checks that the
-    CLR came up, the core scanned plugins/, and the server stopped cleanly.
+    starts through the launcher, drives the operator command through its whole
+    verb set, then asks the server to stop and checks lifecycle and command
+    answers. Fixtures alpha and beta must already sit under plugins/, and a
+    loader package under plugins/ is exercised when present.
     ASCII only, like the carrier scripts: Windows PowerShell 5.1 reads a BOM-less
     script in the system codepage, and non-ASCII bytes corrupt the lines after them.
 #>
 param(
     [Parameter(Mandatory)][string]$ServerRoot,
-    [int]$DelaySeconds = 60
+    [int]$DelaySeconds = 60,
+    [int]$CommandWaitMs = 1500
 )
 
 $ErrorActionPreference = 'Stop'
@@ -19,6 +22,21 @@ $launcher = Join-Path $server 'hosihikari-server.exe'
 if (-not (Test-Path $launcher)) {
     throw "hosihikari-server.exe is missing in $server"
 }
+foreach ($fixture in @('alpha', 'beta')) {
+    if (-not (Test-Path (Join-Path $server "plugins/$fixture/hosihikari.json"))) {
+        throw "fixture $fixture is not staged under plugins/"
+    }
+}
+
+# 装好的 loader 包（有就验 pinned 拒绝；没有就跳过那一条）。
+$loader = Get-ChildItem (Join-Path $server 'plugins') -Directory -ErrorAction SilentlyContinue |
+    ForEach-Object {
+        $manifest = Join-Path $_.FullName 'hosihikari.json'
+        if (Test-Path $manifest) {
+            $parsed = Get-Content -Raw $manifest | ConvertFrom-Json
+            if ($parsed.kind -eq 'loader') { $parsed.name }
+        }
+    } | Select-Object -First 1
 
 $running = Get-Process -Name 'bedrock_server' -ErrorAction SilentlyContinue
 if ($running) {
@@ -45,6 +63,30 @@ $stdout = $process.StandardOutput.ReadToEndAsync()
 $stderr = $process.StandardError.ReadToEndAsync()
 
 Start-Sleep -Seconds $DelaySeconds
+
+# 命令一律从控制台行内执行；execute as 那条换到非玩家 actor 来源。
+function Send([string]$line) {
+    $process.StandardInput.WriteLine($line)
+    Start-Sleep -Milliseconds $CommandWaitMs
+}
+
+Send 'hosihikari list'
+Send 'hosihikari disable alpha'
+Send 'hosihikari list'
+Send 'hosihikari enable alpha'
+Send 'hosihikari unload alpha'
+if ($loader) { Send "hosihikari unload $loader" }
+Send 'hosihikari unload beta'
+Send 'hosihikari reload alpha'
+Send 'hosihikari unload alpha'
+Send 'hosihikari load alpha'
+Send 'hosihikari list'
+Send 'hosihikari enable alpha'
+Send 'hosihikari enable nope'
+Send 'hosihikari wat'
+Send 'summon armor_stand probe_stand'
+Send 'execute as @e[name=probe_stand] run hosihikari list'
+
 $process.StandardInput.WriteLine('stop')
 $process.StandardInput.Close()
 
@@ -74,6 +116,24 @@ if ($text -notmatch 'Starting Server') { Fail 'server did not start' }
 if ($text -match ('\[hosihikari\] ' + $failedZh)) { Fail 'the launcher or shim reported a failure' }
 if ($text -match 'Unhandled exception') { Fail 'the server died' }
 if ($text -notmatch 'Quit correctly') { Fail 'server did not stop cleanly' }
+
+if ($text -notmatch '(?m)^alpha 1\.0\.0 Loaded enabled plugin') { Fail 'list did not show alpha enabled' }
+if ($text -notmatch '(?m)^beta 1\.0\.0 Loaded enabled plugin') { Fail 'list did not show beta enabled' }
+if ($text -notmatch '(?m)^ok: disable alpha') { Fail 'disable alpha was not ok' }
+if ($text -notmatch '(?m)^alpha 1\.0\.0 Loaded disabled plugin') { Fail 'list did not show alpha disabled' }
+if ($text -notmatch '(?m)^ok: enable alpha') { Fail 'enable alpha was not ok' }
+if ($text -notmatch 'required by: beta') { Fail 'unload alpha was not blocked by beta' }
+if ($loader -and $text -notmatch 'loader is pinned until restart') { Fail 'unload of the loader was not refused as pinned' }
+if ($text -notmatch '(?m)^ok: unload beta') { Fail 'unload beta was not ok' }
+if ($text -notmatch '(?m)^ok: reload alpha') { Fail 'reload alpha was not ok' }
+if ($text -notmatch '(?m)^ok: unload alpha') { Fail 'unload alpha was not ok' }
+if ($text -notmatch '(?m)^ok: load alpha') { Fail 'load alpha was not ok' }
+if ($text -notmatch '(?m)^alpha 1\.0\.0 Loaded disabled plugin') { Fail 'load did not leave alpha disabled' }
+if ($text -notmatch '(?m)^enable nope: not loaded') { Fail 'unknown name was not reported as not loaded' }
+if ($text -notmatch '(?m)^usage: hosihikari <list') { Fail 'unknown verb did not print usage' }
+if ($text -notmatch '(?s)execute as @e\[name=probe_stand\] run hosihikari list.*?alpha 1\.0\.0 Loaded enabled plugin') {
+    Fail 'execute as did not run the command'
+}
 
 Write-Host "PASS  self-hosted Windows live smoke; log at $log"
 exit 0

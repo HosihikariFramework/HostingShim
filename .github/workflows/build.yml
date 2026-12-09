@@ -277,6 +277,7 @@ jobs:
       contents: read
     env: &pins
       CAPABILITIES_REF: 8e4a5bf85091bef47a096c3f80cdccca614c6e5f
+      BINDING_BEDROCK_REF: 074ea606d952ee79d9a9f492ef9083b9f859a91c
       BINDING_IDIOMATIC_REF: 9c41a1b8ebdf24e11b9f9b310211c52891873ba2
       BINDING_ABI_REF: a8777c568e8ce3fa8b81d0dee34356041e05bba4
       BINDING_ENDSTONE_REF: 5a6326349725352fa8ee204094a15d7a41dcf0b1
@@ -312,6 +313,7 @@ jobs:
             fi
           }
           check CAPABILITIES_REF HosihikariProjection/Capabilities "$CAPABILITIES_REF"
+          check BINDING_BEDROCK_REF HosihikariProjection/BedrockBinding "$BINDING_BEDROCK_REF"
           check BINDING_IDIOMATIC_REF HosihikariProjection/BindingIdiomatic "$BINDING_IDIOMATIC_REF"
           check BINDING_ABI_REF HosihikariProjection/BindingAbi "$BINDING_ABI_REF"
           check BINDING_ENDSTONE_REF HosihikariProjection/EndstoneBinding "$BINDING_ENDSTONE_REF"
@@ -461,6 +463,41 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "building $name failed" }
           }
 
+      # 自持态 Windows 的载荷：Bedrock 适配器、管理组件与 Bedrock 垫片。组件按兄弟检出
+      # 布局找核心与契约（Shim/carriers/… → 工作区根），所以这两仓检出到工作区根。
+      - name: Bedrock 绑定
+        uses: actions/checkout@v7
+        with:
+          repository: HosihikariProjection/BedrockBinding
+          path: Projection/Binding.Bedrock
+          ref: ${{ env.BINDING_BEDROCK_REF }}
+
+      - name: 契约仓（组件布局）
+        uses: actions/checkout@v7
+        with:
+          repository: HosihikariFramework/PluginAbstractions
+          path: Plugin.Abstractions
+          ref: ${{ env.PLUGIN_ABSTRACTIONS_REF }}
+
+      - name: 核心仓（组件布局）
+        uses: actions/checkout@v7
+        with:
+          repository: HosihikariFramework/PluginManager
+          path: PluginManager
+          ref: ${{ github.base_ref || github.ref_name }}
+
+      - name: 自持态载荷
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ws = $env:GITHUB_WORKSPACE
+          & "$ws\Shim\carriers\selfhosted-management\build-payload.ps1" `
+            -CapabilitiesRoot "$ws\Projection\Capabilities" `
+            -BedrockBindingRoot "$ws\Projection\Binding.Bedrock" `
+            -AbiRoot "$ws\Projection\Binding.Abi" `
+            -Output "$ws\payload"
+          if ($LASTEXITCODE -ne 0) { throw 'building the self-hosted payload failed' }
+
       # 垫片是载荷里唯一按载体头文件编出来的原生件；缺了它，两个载体的归档里那个
       # 原生 dll 就是空的。以下几步与 release.yml 同形：LLVM、两个依赖头文件的布局
       # 处理、各载体的头文件准备，都排在编垫片之前。
@@ -576,7 +613,8 @@ jobs:
           $payload = Join-Path $root 'payload'
           foreach ($carrier in @(
               @{ Manifest = "$root\Shim\carriers\endstone\hosihikari.json"; Shim = 'Hosihikari.Binding.Endstone.Shim.dll' },
-              @{ Manifest = "$root\Shim\carriers\levilamina\hosihikari.json"; Shim = 'Hosihikari.Binding.LeviLamina.Shim.dll' })) {
+              @{ Manifest = "$root\Shim\carriers\levilamina\hosihikari.json"; Shim = 'Hosihikari.Binding.LeviLamina.Shim.dll' },
+              @{ Manifest = "$root\Shim\carriers\selfhosted-windows\hosihikari.json"; Shim = 'Hosihikari.Binding.Bedrock.Shim.dll' })) {
             $declared = (Get-Content $carrier.Manifest -Raw | ConvertFrom-Json).carrier |
               ForEach-Object { @($_.sharedAssemblies) + @($_.components.assembly) + @($_.bootstrap.assembly) } |
               Where-Object { $_ } | Select-Object -Unique

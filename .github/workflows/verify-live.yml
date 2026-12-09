@@ -13,7 +13,7 @@ on:
         required: true
         default: '1.26.60.6'
       selfhosted_bds_version:
-        description: 'BDS version for self-hosted Linux'
+        description: 'BDS version for self-hosted Linux and Windows'
         required: true
         default: '1.21.3.01'
       source:
@@ -428,6 +428,44 @@ jobs:
           Remove-Item (Join-Path $env:SERVER 'sei.json') -ErrorAction SilentlyContinue
           foreach ($file in @('hosihikari-server.exe', 'plugins/hosihikari/hosihikari.dll', 'plugins/hosihikari/hosihikari.json', 'plugins/hosihikari/Hosihikari.PluginManager.dll')) {
             if (-not (Test-Path (Join-Path $env:SERVER $file))) { throw "missing $file" }
+          }
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: actions/checkout@v7
+        with:
+          repository: HosihikariFramework/PluginAbstractions
+          path: Plugin.Abstractions
+
+      # 清单声明的载荷、loader 与夹具：命令面没东西可管就无从冒烟。
+      - name: 清单文件与冒烟夹具
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $server = $env:SERVER
+          $manifest = Get-Content -Raw (Join-Path $server 'plugins/hosihikari/hosihikari.json') | ConvertFrom-Json
+          $declared = $manifest.carrier |
+            ForEach-Object { @($_.sharedAssemblies) + @($_.components.assembly) + @($_.bootstrap.assembly) } |
+            Where-Object { $_ } | Select-Object -Unique
+          foreach ($name in (@($declared) + @('Hosihikari.Binding.Bedrock.Shim.dll'))) {
+            if (-not (Test-Path (Join-Path $server "plugins/hosihikari/$name"))) { throw "missing $name" }
+          }
+
+          $loader = (gh release list --repo HosihikariFramework/PluginLoader.CSharp --limit 50 --json tagName --jq '[.[] | select(.tagName | test("^v[0-9]"))][0].tagName') -replace '^v', ''
+          Invoke-WebRequest -Uri "https://github.com/HosihikariFramework/PluginLoader.CSharp/releases/download/v$loader/hosihikari-csharp-$loader.zip" -OutFile "$env:RUNNER_TEMP\loader.zip"
+          Expand-Archive -Path "$env:RUNNER_TEMP\loader.zip" -DestinationPath $server -Force
+
+          foreach ($fixture in @('alpha', 'beta')) {
+            dotnet build "Shim/carriers/selfhosted-fixtures/$fixture/$fixture.csproj" -c Release
+            if ($LASTEXITCODE -ne 0) { throw "building fixture $fixture failed" }
+            $target = Join-Path $server "plugins/$fixture"
+            New-Item -ItemType Directory -Force $target | Out-Null
+            Copy-Item "Shim/carriers/selfhosted-fixtures/$fixture/bin/Release/net10.0/*.dll" $target
+            Copy-Item "Shim/carriers/selfhosted-fixtures/$fixture/hosihikari.json" $target
           }
 
       - name: 冒烟

@@ -10,6 +10,8 @@ control to the managed core, and provide the LeviLamina, Endstone, and self-host
 - `carriers/endstone/` — CMake carrier for Endstone on Windows and Linux.
 - `carriers/selfhosted-linux/` — CMake carrier and launcher for the self-hosted Linux server.
 - `carriers/selfhosted-windows/` — CMake shim and the NativeAOT injecting launcher for the self-hosted Windows server.
+- `carriers/selfhosted-management/` — managed component with the self-hosted operator command (`hosihikari`), and `build-payload.ps1`, which builds the Windows self-hosted payload (Bedrock adapter, extension contracts, component and Bedrock shim).
+- `carriers/selfhosted-fixtures/` — the `alpha` and `beta` fixture plugins the self-hosted smoke stages.
 - `verify/` — host-glue, host DLL, and injector checks for the native to managed hop.
 
 ## Build and verify
@@ -68,6 +70,12 @@ the nearest data version. Endstone 0.11.16 exits `-1` on a clean stop, so `Quit 
 accepted. `ENDSTONE_EXE`, `HOSIHIKARI_BOT_MODULES`, `online-mode=false` and `allow-list=false`
 are prerequisites.
 
+`carriers\selfhosted-linux\smoke.sh` and `carriers\selfhosted-windows\smoke.ps1` start the real
+server through the launcher and stop it via stdin. The Windows script also drives the operator
+command end to end (`list`, disable/enable round trip, dependent-blocked and loader-pinned unload,
+reload, unload/load, unknown name and verb, and one `execute as` run); it needs `alpha` and `beta`
+staged under `plugins/`, and exercises a loader package when one is present.
+
 ## Invariants
 
 - All C++ is formatted with the repo's `.clang-format` (clang-format 23). Run
@@ -81,16 +89,19 @@ are prerequisites.
 - Release archives contain native files plus the carrier manifest (`hosihikari.json`). The managed
   core comes from the PluginManager release archive; carrier components and the service configurator
   are declared in the manifest and ship with the carrier.
-- The Windows Endstone and LeviLamina archives also carry the projection payload: the managed
-  shared layer, the carrier components, the service configurator and the binding shim, built in
-  `release.yml` from the commits pinned in its `env`. Packaging copies exactly the assemblies the
-  manifest declares and fails when one is missing, so the manifest and the payload cannot drift
-  apart. `build.yml` runs the same payload loop on every pull request, because `release.yml` is
-  tag-triggered and would otherwise uncover a stale pin only at release time. That loop has to
-  build both binding shims, not just the managed assemblies: the two shims are native PE files and
-  are absent from `sharedAssemblies`, so a manifest-only check passes without them. Its last step
-  verifies both. The Endstone Linux and self-hosted archives declare an empty `carrier` group until
-  the projection ships its platform-specific shim for them.
+- The Windows Endstone, LeviLamina and self-hosted archives also carry the projection payload: the
+  managed shared layer, the carrier components, the service configurator, the binding shim and, on
+  self-hosted, the operator command component, built in `release.yml` from the commits pinned in
+  its `env`. Packaging copies exactly the assemblies the manifest declares and fails when one is
+  missing, so the manifest and the payload cannot drift apart. `build.yml` runs the same payload
+  loop on every pull request, because `release.yml` is tag-triggered and would otherwise uncover a
+  stale pin only at release time. That loop has to build the binding shims, not just the managed
+  assemblies: shims are native PE files and are absent from `sharedAssemblies`, so a manifest-only
+  check passes without them. Its last step verifies them. On the self-hosted Windows manifest the
+  adapter component is declared before the management component — components start in array order
+  and the command extension only sees the adapter after its `Use` call. The Endstone Linux and
+  self-hosted Linux archives still declare an empty `carrier` group until their platform shims
+  are built in CI.
 - Every release archive extracts at the server root: LeviLamina writes `mods/hosihikari/`,
   Endstone Windows writes `plugins/hosihikari.dll`, `plugins/hosihikari/hosihikari.json` and
   `nethost.dll`, Endstone Linux writes `plugins/hosihikari.so`,
