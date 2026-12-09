@@ -19,7 +19,9 @@ New-Item -ItemType Directory -Force $Output | Out-Null
 $Output = (Resolve-Path $Output).Path
 
 # 与投影载荷作业同一组跨仓属性：指向并列检出的工程，不走包。
+$pluginAbstractions = Join-Path (Split-Path $CapabilitiesRoot -Parent) 'Plugin.Abstractions'
 $shared = @(
+    "-p:PluginAbstractionsProjectPath=$(Join-Path $pluginAbstractions 'src\Hosihikari.Plugin.Abstractions.csproj')",
     "-p:AbiProjectPath=$AbiRoot\src\Hosihikari.Binding.Abi\Hosihikari.Binding.Abi.csproj",
     "-p:BedrockInteropProjectPath=$BedrockBindingRoot\src\Hosihikari.Binding.Bedrock.Interop\Hosihikari.Binding.Bedrock.Interop.csproj",
     "-p:BedrockIdiomaticProjectPath=$BedrockBindingRoot\src\Hosihikari.Binding.Bedrock\Hosihikari.Binding.Bedrock.csproj"
@@ -34,7 +36,7 @@ foreach ($name in @(
     if ($LASTEXITCODE -ne 0) { throw "building $name failed" }
 }
 
-dotnet build "$PSScriptRoot\Hosihikari.Carrier.SelfHosted.Management.csproj" -c Release -o $Output -v q --nologo
+dotnet build "$PSScriptRoot\Hosihikari.Carrier.SelfHosted.Management.csproj" -c Release -o $Output -v q --nologo @shared
 if ($LASTEXITCODE -ne 0) { throw 'building the management component failed' }
 
 # 垫片按 clang-cl 编（MSVC STL 与头文件的模板体）：脚本自己认环境变量。
