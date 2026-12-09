@@ -16,12 +16,26 @@
       ExcludeAssets="runtime"
     />
     <ProjectReference
+      Include="$(ExtensionAbstractionsProjectPath)"
+      Condition="'$(ExtensionAbstractionsProjectPath)' != ''"
+      Private="false"
+      ExcludeAssets="runtime"
+    />
+    <ProjectReference
       Include="../../../../Projection/Capabilities/src/Hosihikari.Extension.Abstractions/Hosihikari.Extension.Abstractions.csproj"
+      Condition="'$(ExtensionAbstractionsProjectPath)' == ''"
+      Private="false"
+      ExcludeAssets="runtime"
+    />
+    <ProjectReference
+      Include="$(ExtensionCommandProjectPath)"
+      Condition="'$(ExtensionCommandProjectPath)' != ''"
       Private="false"
       ExcludeAssets="runtime"
     />
     <ProjectReference
       Include="../../../../Projection/Capabilities/src/Hosihikari.Extension.Command/Hosihikari.Extension.Command.csproj"
+      Condition="'$(ExtensionCommandProjectPath)' == ''"
       Private="false"
       ExcludeAssets="runtime"
     />
