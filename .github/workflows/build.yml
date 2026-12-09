@@ -276,12 +276,12 @@ jobs:
     permissions:
       contents: read
     env: &pins
-      CAPABILITIES_REF: 080102f4046ae1fe613825d1697625d7e378e1cc
+      CAPABILITIES_REF: fed48f568eafb346a44f14ddcb3e3125e105bdfe
       BINDING_BEDROCK_REF: 08e358ccec3ff5cdee6ff9096f18911c62e91ac5
-      BINDING_IDIOMATIC_REF: 9c41a1b8ebdf24e11b9f9b310211c52891873ba2
+      BINDING_IDIOMATIC_REF: 8437f201e932462627bebd48738bf83440dd330c
       BINDING_ABI_REF: a8777c568e8ce3fa8b81d0dee34356041e05bba4
-      BINDING_ENDSTONE_REF: 5a6326349725352fa8ee204094a15d7a41dcf0b1
-      BINDING_GENERATOR_REF: d6305edcb9273e48bc7f6493931cd8a97efa9a72
+      BINDING_ENDSTONE_REF: 43ed14402b4c7eb0caad289e6db2b6b4559757b4
+      BINDING_GENERATOR_REF: 8d64eeee2602ad21ef30d1b7ba139449eb3c547c
       BINDING_LEVILAMINA_REF: 21b842420aac066216fc1a9cdbb7e2d1e7251b89
       PLUGIN_ABSTRACTIONS_REF: e4eb6839cd520f36c391d329896d866bf07ea983
       # 载体版本是标签，不是提交，所以只查存在、不拿 main 比。
@@ -452,6 +452,7 @@ jobs:
               'Hosihikari.Extension.Event.Endstone',
               'Hosihikari.Extension.Async.Endstone',
               'Hosihikari.Extension.UI.Endstone',
+              'Hosihikari.Extension.Command.Endstone',
               'Hosihikari.Carrier.LeviLamina.Bootstrap',
               'Hosihikari.Extension.Event.LeviLamina',
               # 没有组件，靠模块初始化器注册；没有别的工程会把它带出来，得自己编。

@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Hosihikari;
 using Hosihikari.Extension.Abstractions;
+using Hosihikari.Extension.Command;
 using Hosihikari.Extension.Event;
 using Hosihikari.Extension.UI;
 
@@ -18,7 +19,8 @@ namespace DeliveryProbe;
 /// 注册，与这里启用的先后不定，所以启用后用调度器轮询 <c>EventExtension.IsAvailable</c>，
 /// 写 EVENTS-READY 再让 bot 连入。
 ///
-/// 本载体没有命令面，表单链由聊天行驱动：前缀 <c>go-form-</c>/<c>go-message-</c>/
+/// 命令链先于表单链：命令服务可用了才注册探针命令并写 COMMANDS-READY，脚本等它再发
+/// 任何命令。表单链仍由聊天行驱动：前缀 <c>go-form-</c>/<c>go-message-</c>/
 /// <c>go-modal-</c>/<c>go-cancel-</c>。另两条聊天写入证明契约不只单向送达：
 /// <c>rewrite-me-</c> 改写 <c>Message</c>（客户端应收到改后的广播），<c>cancel-me-</c>
 /// 调 <c>Cancel()</c>（客户端应收不到原文）。
@@ -34,9 +36,16 @@ public sealed class DeliveryProbePlugin : IPlugin
     private static string _log = "";
     private static IPluginContext? _context;
     private static int _readyWritten;
+    private static int _commandsWritten;
+
+    private static ICommandRegistration? _probeCmd;
+    private static ICommandRegistration? _probeAdmin;
+    private static ICommandRegistration? _probeFlagged;
+    private static ICommandRegistration? _probeGone;
 
     private IDisposable? _dropped;
     private IDisposable? _readyPoll;
+    private IDisposable? _commandPoll;
 
     private static void L(string line)
     {
@@ -121,6 +130,11 @@ public sealed class DeliveryProbePlugin : IPlugin
             TimeSpan.FromMilliseconds(200),
             CheckEventsReady
         );
+        // 命令服务要等载体的命令组件起来；注册失败就下一拍重试，写完标记再停表。
+        _commandPoll = _context.Scheduler.SchedulePeriodic(
+            TimeSpan.FromMilliseconds(200),
+            CheckCommandsReady
+        );
         L("ENABLED");
         return ValueTask.FromResult(PluginHookResult.Allow());
     }
@@ -143,6 +157,110 @@ public sealed class DeliveryProbePlugin : IPlugin
             _readyPoll?.Dispose();
             _readyPoll = null;
         });
+    }
+
+    private void CheckCommandsReady()
+    {
+        Guarded("commands-ready", "", () =>
+        {
+            if (!CommandExtension.IsAvailable || Volatile.Read(ref _commandsWritten) != 0)
+            {
+                return;
+            }
+
+            // 注册顺序即断言顺序：拆开登记以便 OnUnload 释放。
+            _probeCmd = CommandExtension.Register(
+                new CommandDefinition(
+                    "probe-cmd",
+                    "echoes its arguments",
+                    CommandPermission.Any,
+                    [
+                        new CommandArgument("count", CommandArgumentKind.Integer),
+                        new CommandArgument("word", CommandArgumentKind.String, false),
+                    ],
+                    CommandFlag.NotCheat | CommandFlag.ExecuteDisallowed
+                ),
+                OnProbeCmd
+            );
+            _probeAdmin = CommandExtension.Register(
+                new CommandDefinition(
+                    "probe-admin",
+                    "admin level",
+                    CommandPermission.Admin,
+                    [new CommandArgument("mark", CommandArgumentKind.String)]
+                ),
+                OnProbeAdmin
+            );
+            _probeFlagged = CommandExtension.Register(
+                new CommandDefinition(
+                    "probe-flagged",
+                    "flagged",
+                    CommandPermission.Any,
+                    [new CommandArgument("mark", CommandArgumentKind.String)],
+                    CommandFlag.NotCheat | CommandFlag.ExecuteDisallowed
+                ),
+                OnProbeFlagged
+            );
+            _probeGone = CommandExtension.Register(
+                new CommandDefinition("probe-gone", "disposed at once"),
+                OnProbeGone
+            );
+            // 立即释放：之后再调用必须走墓碑，处理器一次都不许跑。
+            _probeGone.Dispose();
+            _probeGone = null;
+
+            Interlocked.Exchange(ref _commandsWritten, 1);
+            L("COMMANDS-READY");
+            _commandPoll?.Dispose();
+            _commandPoll = null;
+        });
+    }
+
+    private static string OptionalString(CommandContext context, string name)
+    {
+        try
+        {
+            return context.GetString(name);
+        }
+        catch (InvalidOperationException)
+        {
+            return "";
+        }
+    }
+
+    private static void OnProbeCmd(CommandContext context)
+    {
+        var count = context.GetInt("count");
+        var word = OptionalString(context, "word");
+        L(
+            $"CMD name=[{context.Sender.Name}] count=[{count}] word=[{word}] mark=[{word}] player=[{context.Sender.Player is not null}]"
+        );
+        if (word == "boom")
+        {
+            throw new InvalidOperationException("boom");
+        }
+
+        context.Reply("CMD-OK " + word);
+    }
+
+    private static void OnProbeAdmin(CommandContext context)
+    {
+        var mark = context.GetString("mark");
+        L($"CMD-ADMIN name=[{context.Sender.Name}] mark=[{mark}] player=[{context.Sender.Player is not null}]");
+        context.Reply("ADMIN-OK " + mark);
+    }
+
+    private static void OnProbeFlagged(CommandContext context)
+    {
+        var mark = context.GetString("mark");
+        L($"CMD-FLAG name=[{context.Sender.Name}] mark=[{mark}] player=[{context.Sender.Player is not null}]");
+        context.Reply("FLAG-OK " + mark);
+    }
+
+    private static void OnProbeGone(CommandContext context)
+    {
+        L("GONE");
+        context.Reply("GONE-OK");
     }
 
     private static void OnChat(PlayerChatEvent e)
@@ -299,6 +417,17 @@ public sealed class DeliveryProbePlugin : IPlugin
     {
         _readyPoll?.Dispose();
         _readyPoll = null;
+        _commandPoll?.Dispose();
+        _commandPoll = null;
+        foreach (var registration in new[] { _probeCmd, _probeAdmin, _probeFlagged, _probeGone })
+        {
+            registration?.Dispose();
+        }
+
+        _probeCmd = null;
+        _probeAdmin = null;
+        _probeFlagged = null;
+        _probeGone = null;
         lock (Timers)
         {
             foreach (var timer in Timers)

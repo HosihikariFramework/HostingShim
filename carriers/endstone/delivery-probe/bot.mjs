@@ -1,6 +1,7 @@
 // 冒烟用的最小客户端：连入、说六句、断开。投递冒烟靠它引发 join / chat / leave 并驱动表单。
 //
-// Endstone 本载体没有命令适配器，所以全部动作都是聊天行：
+// 命令链先跑：player 来源的 command_request 触发 CMD/FLAG，probe-admin 必须被权限拒绝。
+// 之后表单链仍由聊天行驱动：
 //   rewrite-me-<mark> —— 探针把它改写成 "REWRITTEN …"。0.11.16 的钩子在覆盖 event.message 之后才比较，
 //                       改写不回广播；所以写回由探针的原生回读（READBACK）断言，客户端侧的原文广播只钉现状。
 //   cancel-me-<mark>  —— 探针取消；客户端收不到原文。
@@ -18,6 +19,7 @@
 // 它是验证脚手架，不是交付物。ESM 不读 NODE_PATH，所以按绝对路径引入。
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 
 const modules = process.env.HOSIHIKARI_BOT_MODULES;
 if (!modules) throw new Error('set HOSIHIKARI_BOT_MODULES to the directory holding node_modules');
@@ -31,6 +33,9 @@ const username = process.env.BDS_BOT_NAME || 'SmokeBot';
 const MARK = process.env.BDS_BOT_MARK || 'r1';
 const REWRITE = 'rewrite-me-' + MARK;
 const CANCEL = 'cancel-me-' + MARK;
+const commandId = randomUUID();
+const flagId = randomUUID();
+const adminId = randomUUID();
 
 let sawRewrite = false;
 let silenced = false;
@@ -38,6 +43,9 @@ let submitted = false;
 let messageAnswered = false;
 let modalAnswered = false;
 let cancelled = false;
+let sawCmdOk = false;
+let sawFlagOk = false;
+let sawAdminDenied = false;
 let stepTimer = null;
 
 const clearStepTimer = () => {
@@ -145,11 +153,20 @@ console.log(`VERSION-USED version=[${route.version}] protocol=[${client.options.
 console.log(`TRANSPORT-USED transport=[${route.transport}] port=[${route.port ?? port}]`);
 
 const texts = [];
+const bodyText = (packet) => {
+  // 命令回包可能不是裸字符串（rawtext/translate 是 JSON 对象），序列化兜底再匹配。
+  const message = packet?.body?.message ?? packet?.message ?? '';
+  return typeof message === 'string' ? message : JSON.stringify(packet?.body ?? message);
+};
+
 client.on('text', (packet) => {
   // 只要正文，其余字段服务端会按情填充，不做断言。
-  const body = packet?.body?.message ?? packet?.message ?? '';
+  const body = bodyText(packet);
   texts.push(body);
   console.log('TEXT ' + JSON.stringify(body));
+  if (body.includes('CMD-OK ' + MARK)) sawCmdOk = true;
+  if (body.includes('FLAG-OK ' + MARK)) sawFlagOk = true;
+  if (/permission|commands\.generic\.error\.permissions/i.test(body)) sawAdminDenied = true;
 });
 
 // 本载体没有更新包；出现 server_settings_response（带本轮 mark）即为异常。
@@ -259,10 +276,24 @@ client.on('modal_form_request', (packet) => {
     setTimeout(() => {
       console.log('FORMS_DONE');
       console.log('LEAVING');
-      leave(silenced && submitted && messageAnswered && modalAnswered && cancelled ? 0 : 1);
+      leave(
+        silenced && submitted && messageAnswered && modalAnswered && cancelled && sawCmdOk && sawFlagOk
+          ? 0
+          : 1,
+      );
     }, 1500);
   }, 1200);
 });
+
+const drive = (command, origin, logLine) => {
+  client.queue('command_request', {
+    command,
+    origin: { type: 'player', uuid: origin, request_id: '', player_entity_id: client.entityId ?? 0n },
+    internal: false,
+    version: 'latest',
+  });
+  console.log(logLine);
+};
 
 const say = (message) => {
   // 字段顺序是协议规定的前置段：needs_translation / category / type 排在 body 前面，
@@ -283,6 +314,19 @@ const say = (message) => {
 
 client.on('spawn', () => {
   console.log('SPAWNED');
+  // 命令链先跑：CMD 回执与 FLAG 回执是退出条件，ADMIN 的拒绝只记日志、由脚本断言。
+  setTimeout(() => {
+    drive('/probe-cmd 9 ' + MARK, commandId, 'COMMANDED');
+    setTimeout(() => {
+      drive('/probe-flagged ' + MARK, flagId, 'FLAG-COMMANDED');
+      setTimeout(() => {
+        drive('/probe-admin ' + MARK, adminId, 'ADMIN-COMMANDED');
+        setTimeout(() => {
+          console.log(sawAdminDenied ? 'ADMIN-DENIED' : 'NO_ADMIN_DENIAL');
+        }, 2500);
+      }, 800);
+    }, 800);
+  }, 500);
   setTimeout(() => say(REWRITE), 2000);
 
   // 改写回读：广播可能晚于第二句，所以先把取消发出去，下一拍再一起判两条。

@@ -60,11 +60,18 @@ client through join, chat write-back, cancel-silence, leave and the same element
 cancel chain, then requires a clean stop. The enable order here is inverted: the event publisher
 attaches its listeners in the carrier's own enable, which may run after the probe's, so the probe
 polls `EventExtension.IsAvailable` on the scheduler and the script gates the client on
-`EVENTS-READY`, not `ENABLED`. There is no command adapter, so the client raises everything
-through chat lines (`rewrite-me`, `cancel-me`, `go-form`, `go-message`, `go-modal`, `go-cancel`)
-that the probe dispatches by prefix. Endstone has no form update: exactly one `UPDATE-REFUSED` is
-expected and any `server_settings_response` is an `UPDATE-UNEXPECTED`; every callback must still
-see a dead handle. The bot is expected on the root's NetherNet transport: it pings first,
+`EVENTS-READY`, not `ENABLED`; it polls `CommandExtension.IsAvailable` the same way and the
+script additionally gates every command on `COMMANDS-READY`. The command chain runs first, over
+both origins: the driver runs console legs (typed arguments, one deliberately throwing run, the
+`probe-gone` tombstone) and `execute as` actor legs, and the bot issues `command_request`
+packets for the player legs (`probe-admin` must be refused for the player and pass on the
+console). An actor-origin reply is a native no-op, so those legs are asserted on the probe log
+only; the actor summon waits for the bot's `SPAWNED` line, re-runs at the player and leaves
+it a beat, because the chunk is not loaded before it. Afterwards the client raises the rest through chat lines (`rewrite-me`, `cancel-me`,
+`go-form`, `go-message`, `go-modal`, `go-cancel`) that the probe dispatches by prefix. Endstone
+has no form update: exactly one `UPDATE-REFUSED` is expected and any
+`server_settings_response` is an `UPDATE-UNEXPECTED`; every callback must still see a dead
+handle. The bot is expected on the root's NetherNet transport: it pings first,
 forwards the advertised transport and network id, and overrides the login protocol while keeping
 the nearest data version. Endstone 0.11.16 exits `-1` on a clean stop, so `Quit correctly` is
 accepted. `ENDSTONE_EXE`, `HOSIHIKARI_BOT_MODULES`, `online-mode=false` and `allow-list=false`
