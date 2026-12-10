@@ -12,13 +12,16 @@ permissions:
 # 投影载荷（FX-0028）的跨仓提交钉在这里：载体归档里的托管共享层、载体组件
 # 与绑定垫片全部按这些提交构建。升版时与 Capabilities 的 verify.yml 成对改。
 env:
-  CAPABILITIES_REF: 8e4a5bf85091bef47a096c3f80cdccca614c6e5f
-  BINDING_IDIOMATIC_REF: 9c41a1b8ebdf24e11b9f9b310211c52891873ba2
+  CAPABILITIES_REF: aa89dbe6a60b22b4b036772f6f36db5adb031891
+  BINDING_BEDROCK_REF: 08e358ccec3ff5cdee6ff9096f18911c62e91ac5
+  BINDING_IDIOMATIC_REF: 4b99723983fbdad41b0b89d8c70928ce76535678
   BINDING_ABI_REF: a8777c568e8ce3fa8b81d0dee34356041e05bba4
-  BINDING_ENDSTONE_REF: 5a6326349725352fa8ee204094a15d7a41dcf0b1
-  BINDING_GENERATOR_REF: d6305edcb9273e48bc7f6493931cd8a97efa9a72
+  BINDING_ENDSTONE_REF: b3c20c187ad555213b2b564f6ab505bfc25b9ad5
+  BINDING_GENERATOR_REF: 3f4774f9bb26b66e12fefe68276557047a86270b
   BINDING_LEVILAMINA_REF: 21b842420aac066216fc1a9cdbb7e2d1e7251b89
   PLUGIN_ABSTRACTIONS_REF: e4eb6839cd520f36c391d329896d866bf07ea983
+  # 核心按合并提交检出：标签只存在于本仓，ref_name 在核心仓指不到。
+  PLUGINMANAGER_REF: 0d822d475a58ca0c4b64fcbc46626ccf8a668068
   ENDSTONE_REF: v0.11.16
   # 垫片对 LeviLamina 编译要有它的导入库，而导入库只有真编一遍才有。
   LEVILAMINA_REF: v26.60.14
@@ -132,6 +135,37 @@ jobs:
           path: Projection/Plugin.Abstractions
           ref: ${{ env.PLUGIN_ABSTRACTIONS_REF }}
 
+      # 自持态 Windows 的载荷：Bedrock 适配器、管理组件与 Bedrock 垫片。组件按兄弟检出
+      # 布局找核心与契约（Shim/carriers/… → 工作区根），所以这两仓检出到工作区根。
+      - name: Bedrock 绑定
+        uses: actions/checkout@v7
+        with:
+          repository: HosihikariProjection/BedrockBinding
+          path: Projection/Binding.Bedrock
+          ref: ${{ env.BINDING_BEDROCK_REF }}
+
+      - name: 契约仓（组件布局）
+        uses: actions/checkout@v7
+        with:
+          repository: HosihikariFramework/PluginAbstractions
+          path: Plugin.Abstractions
+          ref: ${{ env.PLUGIN_ABSTRACTIONS_REF }}
+
+      - name: 核心仓（组件布局）
+        uses: actions/checkout@v7
+        with:
+          repository: HosihikariFramework/PluginManager
+          path: PluginManager
+          ref: ${{ env.PLUGINMANAGER_REF }}
+
+      # Bedrock 垫片的命令导演要 v0.13.5 的头文件补充提交（BDS 1.21.3 时代）。
+      - name: LeviLamina 头文件（v0.13.5）
+        uses: actions/checkout@v7
+        with:
+          repository: LiteLDev/LeviLamina
+          path: Projection/Third/LeviLamina-v0.13.5
+          ref: f4a97549169e66763ed42afd4b3ac8cfb09ca4cb
+
       # 垫片按 Endstone 的头文件编译；版本号取自这套头文件。
       - name: Endstone 头文件
         uses: actions/checkout@v7
@@ -197,6 +231,48 @@ jobs:
           New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\llvm" | Out-Null
           tar -xf "$env:RUNNER_TEMP\llvm.tar.xz" -C "$env:GITHUB_WORKSPACE\llvm" --strip-components=1
 
+      # 导演的模板体要载体自己的包集；rapidjson 换版本（v1.1.0 与钉住的 clang 不相容）。
+      - name: LeviLamina 包集（v0.13.5）
+        shell: pwsh
+        working-directory: Projection/Third/LeviLamina-v0.13.5
+        run: |
+          $ErrorActionPreference = 'Stop'
+          (Get-Content xmake.lua -Raw) -replace 'rapidjson v1\.1\.0', 'rapidjson 2025.02.05' |
+            Set-Content xmake.lua -NoNewline
+          $env:PATH = "$env:GITHUB_WORKSPACE\llvm\bin;$env:PATH"
+          xmake f -y -m release
+          if ($LASTEXITCODE -ne 0) { throw 'configuring the carrier packages failed' }
+
+      # 游戏调用按导入解析：prelink 对着 1.21.3 运行时数据出导入库，垫片不带 BDS SDK。
+      - name: Prelink 与 1.21.3 运行时数据
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tools = Join-Path $env:GITHUB_WORKSPACE 'tools'
+          New-Item -ItemType Directory -Force $tools | Out-Null
+          curl.exe -fsSL -o "$tools\prelink.zip" `
+            "https://github.com/LiteLDev/prelink-release/releases/download/v0.3.0/prelink-v0.3.0-windows-x64.zip"
+          Expand-Archive "$tools\prelink.zip" -DestinationPath "$tools\prelink" -Force
+          curl.exe -fsSL -o "$tools\bedrockdata.zip" `
+            "https://github.com/LiteLDev/bedrock-runtime-data/releases/download/1.21.3.1-server/bedrock-runtime-data-windows-x64.zip"
+          Expand-Archive "$tools\bedrockdata.zip" -DestinationPath "$tools\bedrockdata" -Force
+
+      - name: 自持态载荷
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ws = $env:GITHUB_WORKSPACE
+          & "$ws\Shim\carriers\selfhosted-management\build-payload.ps1" `
+            -CapabilitiesRoot "$ws\Projection\Capabilities" `
+            -BedrockBindingRoot "$ws\Projection\Binding.Bedrock" `
+            -AbiRoot "$ws\Projection\Binding.Abi" `
+            -LeviLaminaRoot "$ws\Projection\Third\LeviLamina-v0.13.5" `
+            -PrelinkExe "$ws\tools\prelink\bin\prelink.exe" `
+            -BedrockRuntimeData "$ws\tools\bedrockdata\bedrock_runtime_data" `
+            -ClangCl "$ws\llvm\bin\clang-cl.exe" `
+            -Output "$ws\payload"
+          if ($LASTEXITCODE -ne 0) { throw 'building the self-hosted payload failed' }
+
       - name: 投影托管载荷
         shell: pwsh
         run: |
@@ -221,6 +297,7 @@ jobs:
               'Hosihikari.Extension.Event.Endstone',
               'Hosihikari.Extension.Async.Endstone',
               'Hosihikari.Extension.UI.Endstone',
+              'Hosihikari.Extension.Command.Endstone',
               'Hosihikari.Carrier.LeviLamina.Bootstrap',
               'Hosihikari.Extension.Event.LeviLamina',
               # 没有组件，靠模块初始化器注册；没有别的工程会把它带出来，得自己编。
@@ -256,6 +333,12 @@ jobs:
           #define ENDSTONE_VERSION "$version"
           #endif
           "@ | Set-Content $header -Encoding utf8NoBOM
+
+      - name: Endstone 头依赖
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & "$env:GITHUB_WORKSPACE\Projection\Binding.Generator\frontend\fetch-endstone-deps.ps1"
 
       - name: 构建 Endstone 绑定垫片
         shell: pwsh
@@ -315,7 +398,7 @@ jobs:
 
           & "$root\Shim\carriers\levilamina\deploy.bat" "$root\stage-levilamina" shim-only $version
           & "$root\Shim\carriers\endstone\deploy.bat"  "$root\stage-endstone" shim-only $version
-          & "$root\Shim\carriers\selfhosted-windows\deploy.ps1" -ServerRoot "$root\stage-selfhosted-windows" -ShimOnly -Version $version
+          & "$root\Shim\carriers\selfhosted-windows\deploy.ps1" -ServerRoot "$root\stage-selfhosted-windows" -ShimOnly -Version $version -Payload (Join-Path $root 'payload')
 
           # 投影载荷按载体清单入包（FX-0028）：清单里列的名字就是包里该有的文件，
           # 少一个就停下——清单与载荷不能各说各话。两个载体共用同一份载荷，只是落到
@@ -342,12 +425,12 @@ jobs:
 
           # 每个附件根部的 sei.json 是分发元数据；artifact.prerequisites 指向同名的
           # bundle sei，rid 区分平台。安装时根级 sei.json 被跳过。
-          function Write-Sei([string]$dir, [string]$carrier, [string]$rid) {
+          function Write-Sei([string]$dir, [string]$carrier, [string]$rid, [string]$core = '[2.0.2,3.0.0)') {
             [ordered]@{
               schemaVersion = 3
               name          = 'hosihikari-hosting'
               version       = $version
-              dependencies  = @([ordered]@{ name = 'hosihikari'; version = '[2.0.2,3.0.0)' })
+              dependencies  = @([ordered]@{ name = 'hosihikari'; version = $core })
               prerequisites = @()
               optionalPeers = @()
               conflicts     = @()
@@ -364,7 +447,8 @@ jobs:
 
           Write-Sei "$root\stage-levilamina" 'hosihikari-hosting-levilamina' 'win-x64'
           Write-Sei "$root\stage-endstone" 'hosihikari-hosting-endstone' 'win-x64'
-          Write-Sei "$root\stage-selfhosted-windows" 'hosihikari-hosting-selfhosted' 'win-x64'
+          # 自持 Windows 的管理命令要核心 2.1.0 的 accessor，下界单独抬。
+          Write-Sei "$root\stage-selfhosted-windows" 'hosihikari-hosting-selfhosted' 'win-x64' '[2.1.0,3.0.0)'
 
           # tar 就是 bsdtar：-a 按扩展名压缩，-C 换目录后按名字收条目，
           # 这样 zip 顶层不会多出一层 ./ 或目录名。
@@ -406,6 +490,7 @@ jobs:
               'hosihikari-server.exe',
               'plugins/hosihikari/hosihikari.dll',
               'plugins/hosihikari/hosihikari.json',
+              'plugins/hosihikari/Hosihikari.Binding.Bedrock.Shim.dll',
               'sei.json'
             )
           }
@@ -420,7 +505,8 @@ jobs:
           # 垫片不在清单里（原生 PE，没有程序集清单），单独断言。
           foreach ($variant in @(
               @{ Manifest = "$root\Shim\carriers\endstone\hosihikari.json";  Archive = 'hosihikari-endstone-windows-x64.zip';  Prefix = 'plugins/hosihikari'; Shim = 'Hosihikari.Binding.Endstone.Shim.dll' },
-              @{ Manifest = "$root\Shim\carriers\levilamina\hosihikari.json"; Archive = 'hosihikari-levilamina-windows-x64.zip'; Prefix = 'mods/hosihikari';   Shim = 'Hosihikari.Binding.LeviLamina.Shim.dll' })) {
+              @{ Manifest = "$root\Shim\carriers\levilamina\hosihikari.json"; Archive = 'hosihikari-levilamina-windows-x64.zip'; Prefix = 'mods/hosihikari';   Shim = 'Hosihikari.Binding.LeviLamina.Shim.dll' },
+              @{ Manifest = "$root\Shim\carriers\selfhosted-windows\hosihikari.json"; Archive = 'hosihikari-selfhosted-windows-x64.zip'; Prefix = 'plugins/hosihikari'; Shim = 'Hosihikari.Binding.Bedrock.Shim.dll' })) {
             $declared = (Get-Content $variant.Manifest -Raw | ConvertFrom-Json).carrier |
               ForEach-Object { @($_.sharedAssemblies) + @($_.components.assembly) + @($_.bootstrap.assembly) } |
               Where-Object { $_ } | Select-Object -Unique

@@ -6,15 +6,20 @@
     the plugin's handlers ran with a usable view. This covers what smoke-live.ps1
     cannot: that script only proves registration and shutdown.
 
-    There is no command adapter on this carrier, so the client raises the whole
-    chain through chat lines: rewrite, cancel, then an element-bearing action
-    form, a message form, a modal form and a cancel. Endstone forms have no
+    The command chain runs first, over both origins: the probe registers
+    probe-cmd/probe-admin/probe-flagged and disposes probe-gone at once; the
+    driver runs console legs (typed arguments, a throwing run, the tombstone)
+    and `execute as` actor legs, and the client issues command_request packets
+    for the player legs. An actor reply is a native no-op, so those legs are
+    asserted on the probe log only. Then the client raises the rest through
+    chat lines: rewrite, cancel, and the form chain. Endstone forms have no
     update, so the probe's TryUpdate must be refused and the client must never
     see a server_settings_response; every callback must still see a dead handle.
 
-    The probe polls EventExtension.IsAvailable on the scheduler and writes
-    EVENTS-READY; the event publisher attaches its listeners in the carrier's
-    own enable, so this is the gate the driver waits on, not ENABLED.
+    The probe polls EventExtension.IsAvailable and CommandExtension.IsAvailable
+    on the scheduler and writes EVENTS-READY / COMMANDS-READY; both components
+    attach in the carrier's own enable, so this is the gate the driver waits on,
+    not ENABLED. No command may be sent before COMMANDS-READY.
 
     Prerequisites, all on the operator's side:
       - a server root with Endstone and the carrier already deployed
@@ -86,13 +91,13 @@ $hostManifestPath = Join-Path $server 'plugins\hosihikari\hosihikari.json'
 if (-not (Test-Path $hostPlugin)) { throw "the host is not deployed under $server; run carriers\endstone\deploy.bat first" }
 if (-not (Test-Path $hostManifestPath)) { throw "the host payload is missing: $hostManifestPath" }
 $hostManifest = Get-Content $hostManifestPath -Raw | ConvertFrom-Json
-foreach ($assembly in 'Hosihikari.Extension.Event.Endstone.dll', 'Hosihikari.Extension.UI.Endstone.dll') {
+foreach ($assembly in 'Hosihikari.Extension.Event.Endstone.dll', 'Hosihikari.Extension.UI.Endstone.dll', 'Hosihikari.Extension.Command.Endstone.dll') {
     if (-not ($hostManifest.carrier.sharedAssemblies -contains $assembly)) {
         throw "the host payload does not declare $assembly; redeploy the carrier"
     }
 }
 $componentTypes = @($hostManifest.carrier.components | ForEach-Object { $_.type })
-foreach ($component in 'EventPublisherComponent', 'UiServiceComponent') {
+foreach ($component in 'EventPublisherComponent', 'UiServiceComponent', 'CommandServiceComponent') {
     if (-not ($componentTypes -match $component)) {
         throw "the host payload does not start $component; redeploy the carrier"
     }
@@ -188,6 +193,23 @@ $lines = @(
     '  powershell -NoProfile -Command "while (-not ((Test-Path ''' + $delivered + ''') -and (Select-String -Path ''' + $delivered + ''' -SimpleMatch -Pattern EVENTS-READY -Quiet -ErrorAction SilentlyContinue))) { Start-Sleep -Milliseconds 250 }"'
     '  ping -n 3 127.0.0.1 >nul'
     '  echo plugins'
+    # The bot's spawn is the chunk gate; the summon is refused before it.
+    '  powershell -NoProfile -Command "while (-not ((Test-Path ''' + $botOut + ''') -and (Select-String -Path ''' + $botOut + ''' -SimpleMatch -Pattern SPAWNED -Quiet -ErrorAction SilentlyContinue))) { Start-Sleep -Milliseconds 250 }"'
+    '  ping -n 3 127.0.0.1 >nul'
+    '  echo kill @e[name=probe_stand]'
+    '  echo execute at @p run summon armor_stand probe_stand ~ ~ ~'
+    '  ping -n 3 127.0.0.1 >nul'
+    '  echo execute as @e[name=probe_stand] run probe-cmd 5 np'
+    '  echo probe-gone'
+    '  echo execute as @e[name=probe_stand] run probe-flagged np'
+    '  echo probe-cmd 7 hello'
+    '  ping -n 4 127.0.0.1 >nul'
+    '  echo probe-cmd 8 boom'
+    '  ping -n 4 127.0.0.1 >nul'
+    '  echo probe-cmd 7 hello'
+    '  ping -n 4 127.0.0.1 >nul'
+    '  echo probe-admin console'
+    '  ping -n 4 127.0.0.1 >nul'
     '  powershell -NoProfile -Command "while (-not (Test-Path ''' + $botExit + ''')) { Start-Sleep -Milliseconds 250 }"'
     # Give the quit event a bounded window before stopping.
     '  powershell -NoProfile -Command "$d=0; while (-not ((Test-Path ''' + $delivered + ''') -and (Select-String -Path ''' + $delivered + ''' -SimpleMatch -Pattern ''LEAVE name=[' + $BotName + ']'' -Quiet -ErrorAction SilentlyContinue)) -and $d -lt 40) { Start-Sleep -Milliseconds 250; $d++ }"'
@@ -212,13 +234,13 @@ $stopRun = {
 # Wait for the gate: the probe enabled and the event publisher attached.
 $probeDeadline = (Get-Date).AddSeconds($bootSeconds + 90)
 while ((Get-Date) -lt $probeDeadline) {
-    if ((Test-Path $delivered) -and (Get-Content $delivered -Raw) -match '(?m)^EVENTS-READY\s*$') { break }
+    if ((Test-Path $delivered) -and (Get-Content $delivered -Raw) -match '(?m)^COMMANDS-READY\s*$') { break }
     if ($run.HasExited) { throw 'the server exited before the probe was ready' }
     Start-Sleep -Milliseconds 500
 }
-if (-not ((Test-Path $delivered) -and (Get-Content $delivered -Raw) -match '(?m)^ENABLED\s*$' -and (Get-Content $delivered -Raw) -match '(?m)^EVENTS-READY\s*$')) {
+if (-not ((Test-Path $delivered) -and (Get-Content $delivered -Raw) -match '(?m)^ENABLED\s*$' -and (Get-Content $delivered -Raw) -match '(?m)^EVENTS-READY\s*$' -and (Get-Content $delivered -Raw) -match '(?m)^COMMANDS-READY\s*$')) {
     & $stopRun
-    throw 'the probe never reached ENABLED + EVENTS-READY'
+    throw 'the probe never reached ENABLED + EVENTS-READY + COMMANDS-READY'
 }
 Write-Host '== probe ready; connecting the client =='
 
@@ -289,6 +311,20 @@ $checks = @(
     @{ Name = 'the plugin list includes the probe'; Ok = ($logText -match 'delivery[-_]probe') },
     @{ Name = 'probe was enabled'; Ok = ($text -match '(?m)^ENABLED\s*$') },
     @{ Name = 'the event publisher came up'; Ok = ($eventsReady -eq 1) },
+    @{ Name = 'the command component came up'; Ok = (([regex]::Matches($text, '(?m)^COMMANDS-READY\s*$')).Count -eq 1) },
+    @{ Name = 'the console ran the command with typed arguments'; Ok = (([regex]::Matches($text, '(?m)^CMD name=\[Server\] count=\[7\] word=\[hello\] mark=\[hello\] player=\[False\]')).Count -ge 2) },
+    @{ Name = 'console replies reached the log'; Ok = (([regex]::Matches($logText, 'CMD-OK hello')).Count -ge 2) },
+    @{ Name = 'the player ran the command with a real sender'; Ok = ($text -match "(?m)^CMD name=\[$BotName\] count=\[9\] word=\[$markPattern\] mark=\[$markPattern\] player=\[True\]") },
+    @{ Name = 'the player reply reached the client'; Ok = ($botText -match "CMD-OK $markPattern") },
+    @{ Name = 'the throwing handler answered with its type and message'; Ok = ($logText -match 'probe-cmd: InvalidOperationException: boom') },
+    @{ Name = 'the exception left no command error'; Ok = ($logText -notmatch 'CMD-ERROR') },
+    @{ Name = 'the actor origin ran the command with a null player'; Ok = ($text -match '(?m)^CMD name=\[probe_stand\] count=\[5\] word=\[np\] mark=\[np\] player=\[False\]') },
+    @{ Name = 'the actor origin ran the flagged command'; Ok = ($text -match '(?m)^CMD-FLAG name=\[probe_stand\] mark=\[np\] player=\[False\]') },
+    @{ Name = 'the flagged command replied to the player'; Ok = ($botText -match "FLAG-OK $markPattern") },
+    @{ Name = 'a disposed command answered the tombstone once'; Ok = (([regex]::Matches($logText, 'probe-gone: unregistered')).Count -eq 1) },
+    @{ Name = 'the disposed handler never ran'; Ok = ($text -notmatch '(?m)^GONE') },
+    @{ Name = 'the player was refused the admin command'; Ok = ($botText -match '(?m)^ADMIN-DENIED') },
+    @{ Name = 'the console passed the admin command'; Ok = ($text -match '(?m)^CMD-ADMIN name=\[Server\]') },
     @{ Name = 'join reached the plugin with a real view'; Ok = ($text -match "JOIN name=\[$BotName\] xuid=\[[^\]]*\] native=\[Player\]") },
     @{ Name = 'chat reached the plugin'; Ok = ($text -match "CHAT name=\[$BotName\] msg=\[rewrite-me-$markPattern\]") },
     @{ Name = 'the rewrite reached the carrier'; Ok = ($text -match [regex]::Escape("REWRITTEN to=[$rewrite]")) },

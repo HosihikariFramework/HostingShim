@@ -6,12 +6,16 @@
     from HOSIHIKARI_PLUGINMANAGER. Release packaging passes -ShimOnly: the core
     then comes from its own release archive.
 
-    Usage: pwsh ./deploy.ps1 -ServerRoot <server root> [-ShimOnly]
+    Usage: pwsh ./deploy.ps1 -ServerRoot <server root> [-ShimOnly] [-Payload <dir>]
+
+    -Payload 是 build-payload.ps1 的产物目录：清单声明的托管载荷与 Bedrock
+    垫片从那里进包，缺一个就停下。发布装配恒传。
 #>
 param(
     [Parameter(Mandatory)][string]$ServerRoot,
     [switch]$ShimOnly,
-    [string]$Version = '0.0.0-local'
+    [string]$Version = '0.0.0-local',
+    [string]$Payload = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -37,6 +41,20 @@ Copy-Item $shim $destination -Force
 # 载体清单（FX-0065）：模板在脚本旁，替换版本后拷进包里。
 (Get-Content -Raw (Join-Path $here 'hosihikari.json')).Replace('__VERSION__', $Version) |
     Set-Content (Join-Path $destination 'hosihikari.json') -Encoding utf8NoBOM
+
+if ($Payload) {
+    $payloadDir = (Resolve-Path $Payload).Path
+    $manifest = Get-Content -Raw (Join-Path $destination 'hosihikari.json') | ConvertFrom-Json
+    $declared = $manifest.carrier |
+        ForEach-Object { @($_.sharedAssemblies) + @($_.components.assembly) + @($_.bootstrap.assembly) } |
+        Where-Object { $_ } | Select-Object -Unique
+    # 垫片是原生 PE，不进 sharedAssemblies（没有程序集清单），单独搬。
+    foreach ($name in (@($declared) + @('Hosihikari.Binding.Bedrock.Shim.dll'))) {
+        $file = Join-Path $payloadDir $name
+        if (-not (Test-Path $file)) { throw "the payload is missing $name" }
+        Copy-Item $file $destination -Force
+    }
+}
 
 if ($ShimOnly) {
     Write-Host "deployed shim-only to $destination"

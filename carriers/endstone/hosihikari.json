@@ -24,7 +24,9 @@
       "Hosihikari.Extension.Async.dll",
       "Hosihikari.Extension.Async.Endstone.dll",
       "Hosihikari.Extension.UI.dll",
-      "Hosihikari.Extension.UI.Endstone.dll"
+      "Hosihikari.Extension.UI.Endstone.dll",
+      "Hosihikari.Extension.Command.dll",
+      "Hosihikari.Extension.Command.Endstone.dll"
     ],
     "components": [
       {
@@ -42,6 +44,10 @@
       {
         "assembly": "Hosihikari.Extension.UI.Endstone.dll",
         "type": "Hosihikari.Extension.UI.Endstone.UiServiceComponent"
+      },
+      {
+        "assembly": "Hosihikari.Extension.Command.Endstone.dll",
+        "type": "Hosihikari.Extension.Command.Endstone.CommandServiceComponent"
       }
     ],
     "bootstrap": {

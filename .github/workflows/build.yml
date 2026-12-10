@@ -276,11 +276,12 @@ jobs:
     permissions:
       contents: read
     env: &pins
-      CAPABILITIES_REF: 8e4a5bf85091bef47a096c3f80cdccca614c6e5f
-      BINDING_IDIOMATIC_REF: 9c41a1b8ebdf24e11b9f9b310211c52891873ba2
+      CAPABILITIES_REF: aa89dbe6a60b22b4b036772f6f36db5adb031891
+      BINDING_BEDROCK_REF: 08e358ccec3ff5cdee6ff9096f18911c62e91ac5
+      BINDING_IDIOMATIC_REF: 4b99723983fbdad41b0b89d8c70928ce76535678
       BINDING_ABI_REF: a8777c568e8ce3fa8b81d0dee34356041e05bba4
-      BINDING_ENDSTONE_REF: 5a6326349725352fa8ee204094a15d7a41dcf0b1
-      BINDING_GENERATOR_REF: d6305edcb9273e48bc7f6493931cd8a97efa9a72
+      BINDING_ENDSTONE_REF: b3c20c187ad555213b2b564f6ab505bfc25b9ad5
+      BINDING_GENERATOR_REF: 3f4774f9bb26b66e12fefe68276557047a86270b
       BINDING_LEVILAMINA_REF: 21b842420aac066216fc1a9cdbb7e2d1e7251b89
       PLUGIN_ABSTRACTIONS_REF: e4eb6839cd520f36c391d329896d866bf07ea983
       # 载体版本是标签，不是提交，所以只查存在、不拿 main 比。
@@ -299,19 +300,23 @@ jobs:
             fi
           }
           check() {
-            local name=$1 repo=$2 ref=$3 tip
-            tip=$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha 2>/dev/null) \
-              || { echo "::error::$name：读不到 $repo 的 main"; failed=1; return; }
+            local name=$1 repo=$2 ref=$3 tip branch
+            # 默认分支并不都叫 main（BedrockBinding 的是版本分支）。
+            branch=$(gh api "repos/$repo" --jq .default_branch 2>/dev/null) \
+              || { echo "::error::$name：读不到 $repo"; failed=1; return; }
+            tip=$(gh api "repos/$repo/git/ref/heads/$branch" --jq .object.sha 2>/dev/null) \
+              || { echo "::error::$name：读不到 $repo 的 $branch"; failed=1; return; }
             if ! gh api "repos/$repo/commits/$ref" --jq .sha >/dev/null 2>&1; then
               echo "::error::$name=$ref 不在 $repo 里"
               failed=1
               return
             fi
             if [ "$tip" != "$ref" ]; then
-              echo "::warning::$name 落后于 $repo 的 main（钉 $ref，main $tip）"
+              echo "::warning::$name 落后于 $repo 的 $branch（钉 $ref，$branch $tip）"
             fi
           }
           check CAPABILITIES_REF HosihikariProjection/Capabilities "$CAPABILITIES_REF"
+          check BINDING_BEDROCK_REF HosihikariProjection/BedrockBinding "$BINDING_BEDROCK_REF"
           check BINDING_IDIOMATIC_REF HosihikariProjection/BindingIdiomatic "$BINDING_IDIOMATIC_REF"
           check BINDING_ABI_REF HosihikariProjection/BindingAbi "$BINDING_ABI_REF"
           check BINDING_ENDSTONE_REF HosihikariProjection/EndstoneBinding "$BINDING_ENDSTONE_REF"
@@ -450,6 +455,7 @@ jobs:
               'Hosihikari.Extension.Event.Endstone',
               'Hosihikari.Extension.Async.Endstone',
               'Hosihikari.Extension.UI.Endstone',
+              'Hosihikari.Extension.Command.Endstone',
               'Hosihikari.Carrier.LeviLamina.Bootstrap',
               'Hosihikari.Extension.Event.LeviLamina',
               # 没有组件，靠模块初始化器注册；没有别的工程会把它带出来，得自己编。
@@ -460,6 +466,37 @@ jobs:
             dotnet build "$proj\Capabilities\src\$name\$name.csproj" -c Release -o $out -v q --nologo @shared
             if ($LASTEXITCODE -ne 0) { throw "building $name failed" }
           }
+
+      # 自持态 Windows 的载荷：Bedrock 适配器、管理组件与 Bedrock 垫片。组件按兄弟检出
+      # 布局找核心与契约（Shim/carriers/… → 工作区根），所以这两仓检出到工作区根。
+      - name: Bedrock 绑定
+        uses: actions/checkout@v7
+        with:
+          repository: HosihikariProjection/BedrockBinding
+          path: Projection/Binding.Bedrock
+          ref: ${{ env.BINDING_BEDROCK_REF }}
+
+      - name: 契约仓（组件布局）
+        uses: actions/checkout@v7
+        with:
+          repository: HosihikariFramework/PluginAbstractions
+          path: Plugin.Abstractions
+          ref: ${{ env.PLUGIN_ABSTRACTIONS_REF }}
+
+      - name: 核心仓（组件布局）
+        uses: actions/checkout@v7
+        with:
+          repository: HosihikariFramework/PluginManager
+          path: PluginManager
+          ref: ${{ github.base_ref || github.ref_name }}
+
+      # Bedrock 垫片的命令导演要 v0.13.5 的头文件补充提交（BDS 1.21.3 时代）。
+      - name: LeviLamina 头文件（v0.13.5）
+        uses: actions/checkout@v7
+        with:
+          repository: LiteLDev/LeviLamina
+          path: Projection/Third/LeviLamina-v0.13.5
+          ref: f4a97549169e66763ed42afd4b3ac8cfb09ca4cb
 
       # 垫片是载荷里唯一按载体头文件编出来的原生件；缺了它，两个载体的归档里那个
       # 原生 dll 就是空的。以下几步与 release.yml 同形：LLVM、两个依赖头文件的布局
@@ -498,6 +535,48 @@ jobs:
           New-Item -ItemType Directory -Force $json | Out-Null
           Copy-Item "$ws\nlohmann-json\single_include\nlohmann\json.hpp" $json -Force
 
+      # 导演的模板体要载体自己的包集；rapidjson 换版本（v1.1.0 与钉住的 clang 不相容）。
+      - name: LeviLamina 包集（v0.13.5）
+        shell: pwsh
+        working-directory: Projection/Third/LeviLamina-v0.13.5
+        run: |
+          $ErrorActionPreference = 'Stop'
+          (Get-Content xmake.lua -Raw) -replace 'rapidjson v1\.1\.0', 'rapidjson 2025.02.05' |
+            Set-Content xmake.lua -NoNewline
+          $env:PATH = "$env:GITHUB_WORKSPACE\llvm\bin;$env:PATH"
+          xmake f -y -m release
+          if ($LASTEXITCODE -ne 0) { throw 'configuring the carrier packages failed' }
+
+      # 游戏调用按导入解析：prelink 对着 1.21.3 运行时数据出导入库，垫片不带 BDS SDK。
+      - name: Prelink 与 1.21.3 运行时数据
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tools = Join-Path $env:GITHUB_WORKSPACE 'tools'
+          New-Item -ItemType Directory -Force $tools | Out-Null
+          curl.exe -fsSL -o "$tools\prelink.zip" `
+            "https://github.com/LiteLDev/prelink-release/releases/download/v0.3.0/prelink-v0.3.0-windows-x64.zip"
+          Expand-Archive "$tools\prelink.zip" -DestinationPath "$tools\prelink" -Force
+          curl.exe -fsSL -o "$tools\bedrockdata.zip" `
+            "https://github.com/LiteLDev/bedrock-runtime-data/releases/download/1.21.3.1-server/bedrock-runtime-data-windows-x64.zip"
+          Expand-Archive "$tools\bedrockdata.zip" -DestinationPath "$tools\bedrockdata" -Force
+
+      - name: 自持态载荷
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ws = $env:GITHUB_WORKSPACE
+          & "$ws\Shim\carriers\selfhosted-management\build-payload.ps1" `
+            -CapabilitiesRoot "$ws\Projection\Capabilities" `
+            -BedrockBindingRoot "$ws\Projection\Binding.Bedrock" `
+            -AbiRoot "$ws\Projection\Binding.Abi" `
+            -LeviLaminaRoot "$ws\Projection\Third\LeviLamina-v0.13.5" `
+            -PrelinkExe "$ws\tools\prelink\bin\prelink.exe" `
+            -BedrockRuntimeData "$ws\tools\bedrockdata\bedrock_runtime_data" `
+            -ClangCl "$ws\llvm\bin\clang-cl.exe" `
+            -Output "$ws\payload"
+          if ($LASTEXITCODE -ne 0) { throw 'building the self-hosted payload failed' }
+
       - name: Endstone 版本头
         shell: pwsh
         run: |
@@ -521,6 +600,12 @@ jobs:
           #define ENDSTONE_VERSION "$version"
           #endif
           "@ | Set-Content $header -Encoding utf8NoBOM
+
+      - name: Endstone 头依赖
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & "$env:GITHUB_WORKSPACE\Projection\Binding.Generator\frontend\fetch-endstone-deps.ps1"
 
       - name: 构建 Endstone 绑定垫片
         shell: pwsh
@@ -576,7 +661,8 @@ jobs:
           $payload = Join-Path $root 'payload'
           foreach ($carrier in @(
               @{ Manifest = "$root\Shim\carriers\endstone\hosihikari.json"; Shim = 'Hosihikari.Binding.Endstone.Shim.dll' },
-              @{ Manifest = "$root\Shim\carriers\levilamina\hosihikari.json"; Shim = 'Hosihikari.Binding.LeviLamina.Shim.dll' })) {
+              @{ Manifest = "$root\Shim\carriers\levilamina\hosihikari.json"; Shim = 'Hosihikari.Binding.LeviLamina.Shim.dll' },
+              @{ Manifest = "$root\Shim\carriers\selfhosted-windows\hosihikari.json"; Shim = 'Hosihikari.Binding.Bedrock.Shim.dll' })) {
             $declared = (Get-Content $carrier.Manifest -Raw | ConvertFrom-Json).carrier |
               ForEach-Object { @($_.sharedAssemblies) + @($_.components.assembly) + @($_.bootstrap.assembly) } |
               Where-Object { $_ } | Select-Object -Unique
