@@ -86,7 +86,11 @@ Send 'hosihikari enable nope'
 Send 'hosihikari wat'
 Send 'tickingarea add 0 0 0 16 16 16 smoke_cmd'
 Start-Sleep -Seconds 8
-Send 'summon armor_stand probe_stand 8 64 8'
+# 新区块生成快慢不定：召唤失败逐次重试，打中即可（断言只看成功行）。
+for ($attempt = 0; $attempt -lt 10; $attempt++) {
+    Send 'summon armor_stand probe_stand 8 64 8'
+    Start-Sleep -Seconds 2
+}
 Send 'execute as @e[name=probe_stand] run hosihikari list'
 Send 'tickingarea remove smoke_cmd'
 
