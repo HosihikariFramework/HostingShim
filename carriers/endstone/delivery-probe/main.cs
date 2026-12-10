@@ -233,7 +233,7 @@ public sealed class DeliveryProbePlugin : IPlugin
         var count = context.GetInt("count");
         var word = OptionalString(context, "word");
         L(
-            $"CMD name=[{context.Sender.Name}] count=[{count}] word=[{word}] mark=[{word}] player=[{context.Sender.Player is not null}]"
+            $"CMD name=[{context.Sender.Name}] count=[{count}] word=[{word}] mark=[{word}] player=[{context.Sender.Player is not null}] level=[{context.Sender.PermissionLevel}] perm=[{context.Sender.HasPermission("hosihikari.command.probe-admin")}]"
         );
         if (word == "boom")
         {
