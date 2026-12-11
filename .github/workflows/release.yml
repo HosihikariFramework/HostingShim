@@ -425,7 +425,7 @@ jobs:
 
           # 每个附件根部的 sei.json 是分发元数据；artifact.prerequisites 指向同名的
           # bundle sei，rid 区分平台。安装时根级 sei.json 被跳过。
-          function Write-Sei([string]$dir, [string]$carrier, [string]$rid, [string]$core = '[2.0.2,3.0.0)') {
+          function Write-Sei([string]$dir, [string]$carrier, [string]$rid, [string]$core = '[2.1.0,3.0.0)') {
             [ordered]@{
               schemaVersion = 3
               name          = 'hosihikari-hosting'
@@ -447,8 +447,9 @@ jobs:
 
           Write-Sei "$root\stage-levilamina" 'hosihikari-hosting-levilamina' 'win-x64'
           Write-Sei "$root\stage-endstone" 'hosihikari-hosting-endstone' 'win-x64'
-          # 自持 Windows 的管理命令要核心 2.1.0 的 accessor，下界单独抬。
-          Write-Sei "$root\stage-selfhosted-windows" 'hosihikari-hosting-selfhosted' 'win-x64' '[2.1.0,3.0.0)'
+          # 核心 2.1.0 才有自持 Windows 的 accessor；所有载体的下界统一抬到它，
+          # 索引按版本级依赖与每个附件严格比对，同版不同范围会被拒。
+          Write-Sei "$root\stage-selfhosted-windows" 'hosihikari-hosting-selfhosted' 'win-x64'
 
           # tar 就是 bsdtar：-a 按扩展名压缩，-C 换目录后按名字收条目，
           # 这样 zip 顶层不会多出一层 ./ 或目录名。
