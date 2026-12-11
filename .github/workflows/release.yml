@@ -565,7 +565,7 @@ jobs:
               schemaVersion: 3,
               name: "hosihikari-hosting",
               version: $version,
-              dependencies: [{ name: "hosihikari", version: "[2.0.2,3.0.0)" }],
+              dependencies: [{ name: "hosihikari", version: "[2.1.0,3.0.0)" }],
               prerequisites: [],
               optionalPeers: [],
               conflicts: [],
@@ -608,7 +608,7 @@ jobs:
             schemaVersion: 3,
             name: "hosihikari-hosting",
             version: $version,
-            dependencies: [{ name: "hosihikari", version: "[2.0.2,3.0.0)" }],
+            dependencies: [{ name: "hosihikari", version: "[2.1.0,3.0.0)" }],
             prerequisites: [],
             optionalPeers: [],
             conflicts: [],
@@ -684,6 +684,12 @@ jobs:
             exit 0
           fi
 
+          # 索引只允许一个依赖范围，并与每个附件的 sei.json 严格比对；取附件里的
+          # 实际值，出现分歧立即失败，免得再发一个混合范围的版本。
+          deps=$(for z in out/*.zip; do unzip -p "$z" sei.json 2>/dev/null | jq -r '.dependencies[0].version // empty'; done | sort -u)
+          [ "$(printf '%s\n' "$deps" | grep -c .)" = "1" ] || { echo "::error::附件依赖范围不一致：$deps"; exit 1; }
+          core_range="$deps"
+
           artifact() {
             local asset="$1" carrier="$2" rid="$3" modes="${4:-}"
             local file="out/hosihikari-$asset.zip"
@@ -706,9 +712,9 @@ jobs:
             <(artifact selfhosted-linux-x64 hosihikari-hosting-selfhosted linux-x64 '{"hosihikari-server":"0755"}') \
             <(artifact selfhosted-windows-x64 hosihikari-hosting-selfhosted win-x64))
 
-          entry=$(jq -n --arg version "$version" --argjson artifacts "$artifacts" '{
+          entry=$(jq -n --arg version "$version" --arg core "$core_range" --argjson artifacts "$artifacts" '{
             version: $version,
-            dependencies: [{ name: "hosihikari", version: "[2.0.2,3.0.0)" }],
+            dependencies: [{ name: "hosihikari", version: $core }],
             prerequisites: [],
             optionalPeers: [],
             conflicts: [],
