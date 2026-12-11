@@ -27,11 +27,12 @@ jobs:
           for carrier in levilamina endstone selfhosted; do
             name="hosihikari-hosting-$carrier"
             work=$(mktemp -d)
-            jq -n --arg name "$name" --arg version "$VERSION" '{
+            # 下界就是本次发布的版本：解析取最低适用，留在旧值会让新装落到旧载体。
+          jq -n --arg name "$name" --arg version "$VERSION" --arg range "[$VERSION,3.0.0)" '{
               schemaVersion: 3,
               name: $name,
               version: $version,
-              dependencies: [{ name: "hosihikari-hosting", version: "[2.0.2,3.0.0)" }],
+              dependencies: [{ name: "hosihikari-hosting", version: $range }],
               prerequisites: [],
               optionalPeers: [],
               conflicts: [],
@@ -86,9 +87,9 @@ jobs:
             size=$(wc -c < "$asset")
             entry=$(jq -n --arg name "$name" --arg version "$VERSION" --arg url \
               "https://github.com/$GITHUB_REPOSITORY/releases/download/sei-bundles-v$VERSION/$name-$VERSION.zip" \
-              --arg sha "$sha" --argjson size "$size" '{
+              --arg sha "$sha" --argjson size "$size" --arg range "[$VERSION,3.0.0)" '{
                 version: $version,
-                dependencies: [{ name: "hosihikari-hosting", version: "[2.0.2,3.0.0)" }],
+                dependencies: [{ name: "hosihikari-hosting", version: $range }],
                 prerequisites: [],
                 optionalPeers: [],
                 conflicts: [],
