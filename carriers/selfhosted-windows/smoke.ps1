@@ -28,6 +28,31 @@ foreach ($fixture in @('alpha', 'beta')) {
     }
 }
 
+# UI 腿只在有 bot 模块时跑：没有就显式跳过（本机没装 bedrock-protocol 也能验其余部分）。
+$botModules = $env:HOSIHIKARI_BOT_MODULES
+$botScript = Join-Path $PSScriptRoot 'delivery-probe/bot.mjs'
+$uiMark = 'ui' + (Get-Random -Maximum 999999)
+$probeData = Join-Path $server 'data/hosihikari/ui-probe/ui-probe.txt'
+$bot = $null
+$botOut = $null
+$botErr = $null
+$serverPort = '19182'
+if ($botModules) {
+    if (-not (Test-Path $botScript)) { throw "the UI bot is missing at $botScript" }
+    if (-not (Get-Command node -ErrorAction SilentlyContinue)) { throw 'node is not on PATH' }
+    if (-not (Test-Path (Join-Path $server 'plugins/ui-probe/hosihikari.json'))) {
+        throw 'the ui-probe fixture is not staged under plugins/'
+    }
+    # 联机鉴权会把离线 bot 挡在登录前；allow-list 同理。
+    $props = Get-Content -Raw (Join-Path $server 'server.properties')
+    if ($props -notmatch '(?m)^online-mode=false\s*$') { throw 'online-mode=false is required for the UI legs' }
+    if ($props -notmatch '(?m)^allow-list=false\s*$') { throw 'allow-list=false is required for the UI legs' }
+    $portMatch = [regex]::Match($props, '(?m)^server-port=(\d+)')
+    if ($portMatch.Success) { $serverPort = $portMatch.Groups[1].Value }
+} else {
+    Write-Host 'SKIP ui (HOSIHIKARI_BOT_MODULES is not set)'
+}
+
 # 装好的 loader 包（有就验 pinned 拒绝；没有就跳过那一条）。
 $loader = Get-ChildItem (Join-Path $server 'plugins') -Directory -ErrorAction SilentlyContinue |
     ForEach-Object {
@@ -64,6 +89,21 @@ $stderr = $process.StandardError.ReadToEndAsync()
 
 Start-Sleep -Seconds $DelaySeconds
 
+# 探针的就绪行在启用后由轮询写出；UI 两行都到齐才让 bot 连入。
+$probeReady = -not $botModules
+if ($botModules) {
+    for ($attempt = 0; $attempt -lt 30; $attempt++) {
+        if (Test-Path $probeData) {
+            $ready = Get-Content -Raw $probeData
+            if ($ready -match 'UI-READY' -and $ready -match 'COMMANDS-READY') {
+                $probeReady = $true
+                break
+            }
+        }
+        Start-Sleep -Seconds 1
+    }
+}
+
 # 命令一律从控制台行内执行；execute as 那条换到非玩家 actor 来源。
 function Send([string]$line) {
     $process.StandardInput.WriteLine($line)
@@ -92,6 +132,38 @@ for ($attempt = 0; $attempt -lt 10; $attempt++) {
     Start-Sleep -Seconds 2
 }
 Send 'execute as @e[name=probe_stand] run hosihikari list'
+
+# UI 腿：控制台来源先验 NO-PLAYER，随后 bot 以玩家来源跑完整表单链。
+if ($botModules -and $probeReady) {
+    Send "ui form noplayer-$uiMark"
+    for ($attempt = 0; $attempt -lt 15; $attempt++) {
+        if ((Test-Path $probeData) -and ((Get-Content -Raw $probeData) -match "NO-PLAYER kind=\[form\] mark=\[noplayer-$uiMark\]")) {
+            break
+        }
+        Start-Sleep -Seconds 1
+    }
+    $botLog = Join-Path $server 'ui-bot.log'
+    $botInfo = [System.Diagnostics.ProcessStartInfo]::new('node')
+    $botInfo.ArgumentList.Add($botScript)
+    $botInfo.WorkingDirectory = $server
+    $botInfo.UseShellExecute = $false
+    $botInfo.RedirectStandardOutput = $true
+    $botInfo.RedirectStandardError = $true
+    $botInfo.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+    $botInfo.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+    $botInfo.Environment['HOSIHIKARI_BOT_MODULES'] = $botModules
+    $botInfo.Environment['BDS_BOT_MARK'] = $uiMark
+    $botInfo.Environment['BDS_BOT_NAME'] = 'UiBot'
+    $botInfo.Environment['BDS_PORT'] = $serverPort
+    $bot = [System.Diagnostics.Process]::Start($botInfo)
+    $botOut = $bot.StandardOutput.ReadToEndAsync()
+    $botErr = $bot.StandardError.ReadToEndAsync()
+    if (-not $bot.WaitForExit(150000)) {
+        $bot.Kill()
+        throw 'the UI bot did not finish within 150 seconds'
+    }
+    Set-Content -Path $botLog -Value ($botOut.Result + $botErr.Result) -Encoding utf8
+}
 Send 'tickingarea remove smoke_cmd'
 
 $process.StandardInput.WriteLine('stop')
@@ -140,6 +212,26 @@ if ($text -notmatch '(?m)^(?:\[\d{4}-\d\d-\d\d [\d:]+ (?:INFO|WARN|ERROR)\] )?en
 if ($text -notmatch '(?m)^(?:\[\d{4}-\d\d-\d\d [\d:]+ (?:INFO|WARN|ERROR)\] )?usage: hosihikari <list') { Fail 'unknown verb did not print usage' }
 if ($text -notmatch '(?s)Object successfully summoned.*?alpha 1\.0\.0 Loaded enabled plugin') {
     Fail 'execute as did not run the command (no list output after the summon)'
+}
+
+if ($botModules) {
+    if (-not $probeReady) { Fail 'the ui-probe never reported ready' }
+    $probeText = if (Test-Path $probeData) { Get-Content -Raw $probeData } else { '' }
+    $botText = if ($bot) { $botOut.Result + $botErr.Result } else { '' }
+    if ($bot -and $bot.ExitCode -ne 0) { Fail "the UI bot exited $($bot.ExitCode); see ui-bot.log" }
+    if ($botText -notmatch 'FORMS_DONE') { Fail 'the UI bot did not finish the form chain' }
+    if ($probeText -notmatch "NO-PLAYER kind=\[form\] mark=\[noplayer-$uiMark\]") { Fail 'the console leg did not report NO-PLAYER' }
+    if ($probeText -notmatch "FORM-SHOWN kind=\[probe-form\] name=\[UiBot\] mark=\[$uiMark\]") { Fail 'the action form was not shown to the bot' }
+    if ($probeText -notmatch "SUPPORTS-UPDATE=\[False\] kind=\[probe-form\] mark=\[$uiMark\]") { Fail 'the action handle claims update support' }
+    if ($probeText -notmatch "UPDATE-REFUSED kind=\[probe-form\] mark=\[$uiMark\]") { Fail 'the action update was not refused' }
+    if ($probeText -notmatch "FORM-SUBMIT kind=\[probe-form\] index=\[1\] mark=\[$uiMark\]") { Fail 'the action submit did not map to the second button' }
+    if ($probeText -notmatch "HANDLE-LIVE=\[False\] kind=\[probe-form\] mark=\[$uiMark\]") { Fail 'the action callback did not see a dead handle' }
+    if ($probeText -notmatch "FORM-MESSAGE-SUBMIT button=\[Button2\] mark=\[$uiMark\]") { Fail 'the message submit did not invert onto Button2' }
+    if ($probeText -notmatch "HANDLE-LIVE=\[False\] kind=\[probe-message\] mark=\[$uiMark\]") { Fail 'the message callback did not see a dead handle' }
+    if ($probeText -notmatch "FORM-MODAL-SUBMIT button=\[Upper\] mark=\[$uiMark\]") { Fail 'the modal submit did not invert onto Upper' }
+    if ($probeText -notmatch "FORM-CLOSE kind=\[probe-cancel\] mark=\[$uiMark\]") { Fail 'cancel did not reach the close handler' }
+    if ($probeText -match 'FORM-ERROR') { Fail 'the probe logged FORM-ERROR' }
+    if ($text -match 'FORM-ERROR') { Fail 'FORM-ERROR reached the console' }
 }
 
 Write-Host "PASS  self-hosted Windows live smoke; log at $log"
