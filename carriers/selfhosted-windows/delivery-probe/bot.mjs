@@ -146,6 +146,11 @@ client.on('server_settings_response', (packet) => {
   }
 });
 
+client.on('text', (packet) => {
+  const message = packet?.body?.message ?? packet?.message ?? '';
+  console.log('TEXT ' + JSON.stringify(typeof message === 'string' ? message : packet?.body ?? message));
+});
+
 const answer = (form_id, data) => {
   client.queue('modal_form_response', {
     form_id,
@@ -155,17 +160,38 @@ const answer = (form_id, data) => {
   });
 };
 
-const drive = (kind, logLine) => {
+// 该字段在 1.26 之前是 varint（1.19.62 时代是 52），之后才变字符串。
+const COMMAND_VERSION = Number(route.version.split('.')[1]) <= 25 ? 52 : 'latest';
+
+const sendCommand = (command, logLine, version = COMMAND_VERSION) => {
   client.queue('command_request', {
-    command: `/ui ${kind} ${MARK}`,
-    origin: { type: 'player', uuid: commandId, request_id: '', player_entity_id: client.entityId ?? 0n },
+    command,
+    origin: { type: 'player', uuid: client.profile?.uuid ?? commandId, request_id: '', player_entity_id: client.entityId ?? 0n },
     internal: false,
-    version: 'latest',
+    version,
   });
   console.log(logLine);
 };
 
+// 原版客户端把前导斜杠一起发出去，服务端按整串解析：少了它包会被丢。
+const drive = (kind, logLine) => sendCommand(`/ui ${kind} ${MARK}`, logLine);
+
 const commandId = randomUUID();
+const say = (message) => {
+  // text 包字段顺序是协议前置段：needs_translation/category/type 排在 body 前，少一个就整包错位。
+  client.queue('text', {
+    needs_translation: false,
+    category: 'authored',
+    type: 'chat',
+    source_name: username,
+    message,
+    xuid: '',
+    platform_chat_id: '',
+    has_filtered_message: false,
+    filtered_message: '',
+  });
+  console.log('SAID ' + JSON.stringify(message));
+};
 
 // 表格请求自带 form_id；按标题前缀分派，只应答带本轮 mark 的请求。
 client.on('modal_form_request', (packet) => {
@@ -257,11 +283,17 @@ client.on('modal_form_request', (packet) => {
 
 client.on('spawn', () => {
   console.log('SPAWNED');
-  // 等插件把 COMMANDS-READY 落盘、且拍一下 chunk；脚本在 SPAWNED 之后才发控制台触发。
+  // 先发一条原版命令确认 command_request 通路，再跑表单链。
+  setTimeout(() => sendCommand('/list', 'LIST-COMMANDED'), 400);
+  // 探版本：52 是旧 schema 的 varint 猜测（服务端按 zigzag 解成 26），78 = zigzag(39=CurrentVersion)。
+  setTimeout(() => sendCommand('/list', 'LIST2-COMMANDED', 78), 700);
+  // 探斜杠：不带前导斜杠按当前版本再发一次。
+  setTimeout(() => sendCommand('list', 'LIST3-COMMANDED', 78), 1000);
+  setTimeout(() => say('probe-hello'), 900);
   setTimeout(() => {
     drive('form', 'FORM-COMMANDED');
     armStep('FORM', 8000);
-  }, 1200);
+  }, 2500);
 });
 
 client.on('error', (error) => console.log('ERROR ' + error.message));

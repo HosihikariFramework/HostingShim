@@ -106,7 +106,17 @@ if ($botModules) {
 
 # 命令一律从控制台行内执行；execute as 那条换到非玩家 actor 来源。
 function Send([string]$line) {
-    $process.StandardInput.WriteLine($line)
+    try {
+        $process.StandardInput.WriteLine($line)
+    } catch {
+        Write-Host ("DEBUG launcher-exited=" + $process.HasExited)
+        if ($process.HasExited) { Write-Host ("DEBUG exit-code=" + $process.ExitCode) }
+        Write-Host 'DEBUG stdout-tail:'
+        Write-Host ($stdout.Result -split "`n" | Select-Object -Last 25 | Out-String)
+        Write-Host 'DEBUG stderr-tail:'
+        Write-Host ($stderr.Result -split "`n" | Select-Object -Last 25 | Out-String)
+        throw
+    }
     Start-Sleep -Milliseconds $CommandWaitMs
 }
 
