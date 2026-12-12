@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>UiProbe</AssemblyName>
+    <RootNamespace>Fixture.UiProbe</RootNamespace>
+    <!-- The carrier package ships the shared layer; the fixture only compiles against it. -->
+    <ProjectionRoot Condition="'$(ProjectionRoot)' == ''">../../../../../Projection</ProjectionRoot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference
+      Include="$(ProjectionRoot)/Capabilities/src/Hosihikari.Extension.Command/Hosihikari.Extension.Command.csproj"
+      Private="false"
+      ExcludeAssets="runtime"
+    />
+    <ProjectReference
+      Include="$(ProjectionRoot)/Capabilities/src/Hosihikari.Extension.UI/Hosihikari.Extension.UI.csproj"
+      Private="false"
+      ExcludeAssets="runtime"
+    />
+    <ProjectReference
+      Include="../../../../Plugin.Abstractions/src/Hosihikari.Plugin.Abstractions.csproj"
+      Private="false"
+      ExcludeAssets="runtime"
+    />
+  </ItemGroup>
+</Project>

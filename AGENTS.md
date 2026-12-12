@@ -81,7 +81,12 @@ are prerequisites.
 server through the launcher and stop it via stdin. The Windows script also drives the operator
 command end to end (`list`, disable/enable round trip, dependent-blocked and loader-pinned unload,
 reload, unload/load, unknown name and verb, and one `execute as` run); it needs `alpha` and `beta`
-staged under `plugins/`, and exercises a loader package when one is present.
+staged under `plugins/`, and exercises a loader package when one is present. Its UI legs need
+`HOSIHIKARI_BOT_MODULES` (bedrock-protocol), the `ui-probe` fixture staged, and
+`online-mode=false` plus `allow-list=false`; without the variable they print `SKIP ui`. The bot
+drives `ui form|message|modal|cancel <mark>` over `command_request`, after one console leg that
+must report `NO-PLAYER`. The probe must log the element order, one `UPDATE-REFUSED`, a dead
+handle in every callback, `Button2`, `Upper` and a cancel close, with no `FORM-ERROR`.
 
 ## Invariants
 
