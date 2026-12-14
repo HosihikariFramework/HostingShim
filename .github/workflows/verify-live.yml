@@ -439,6 +439,12 @@ jobs:
           repository: HosihikariFramework/PluginAbstractions
           path: Plugin.Abstractions
 
+      # ui-probe 引用的 UI/Command 契约；落在 Projection/ 下与本地相对布局一致。
+      - uses: actions/checkout@v7
+        with:
+          repository: HosihikariProjection/Capabilities
+          path: Projection/Capabilities
+
       # 清单声明的载荷、loader 与夹具：命令面没东西可管就无从冒烟。
       - name: 清单文件与冒烟夹具
         shell: pwsh
@@ -459,8 +465,11 @@ jobs:
           Invoke-WebRequest -Uri "https://github.com/HosihikariFramework/CSharpLoader/releases/download/v$loader/hosihikari-csharp-$loader.zip" -OutFile "$env:RUNNER_TEMP\loader.zip"
           Expand-Archive -Path "$env:RUNNER_TEMP\loader.zip" -DestinationPath $server -Force
 
-          foreach ($fixture in @('alpha', 'beta')) {
-            dotnet build "Shim/carriers/selfhosted-fixtures/$fixture/$fixture.csproj" -c Release
+          foreach ($fixture in @('alpha', 'beta', 'ui-probe')) {
+            # 契约走并列检出；Alpha/Beta 不读这两个属性，多传无害。
+            dotnet build "Shim/carriers/selfhosted-fixtures/$fixture/$fixture.csproj" -c Release `
+              -p:ProjectionRoot="$env:GITHUB_WORKSPACE\Projection" `
+              -p:PluginAbstractionsProjectPath="$env:GITHUB_WORKSPACE\Plugin.Abstractions\src\Hosihikari.Plugin.Abstractions.csproj"
             if ($LASTEXITCODE -ne 0) { throw "building fixture $fixture failed" }
             $target = Join-Path $server "plugins/$fixture"
             New-Item -ItemType Directory -Force $target | Out-Null
@@ -470,4 +479,6 @@ jobs:
 
       - name: 冒烟
         shell: pwsh
+        env:
+          HOSIHIKARI_BOT_MODULES: ${{ vars.HOSIHIKARI_BOT_MODULES }}
         run: pwsh -File Shim/carriers/selfhosted-windows/smoke.ps1 -ServerRoot $env:SERVER -DelaySeconds 45

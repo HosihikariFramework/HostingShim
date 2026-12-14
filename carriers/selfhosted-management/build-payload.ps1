@@ -33,7 +33,9 @@ foreach ($name in @(
     'Hosihikari.Extension.Abstractions',
     'Hosihikari.Carrier',
     'Hosihikari.Extension.Command',
-    'Hosihikari.Extension.Command.Bedrock')) {
+    'Hosihikari.Extension.Command.Bedrock',
+    'Hosihikari.Extension.UI',
+    'Hosihikari.Extension.UI.Bedrock')) {
     dotnet build "$CapabilitiesRoot\src\$name\$name.csproj" -c Release -o $Output -v q --nologo @shared
     if ($LASTEXITCODE -ne 0) { throw "building $name failed" }
 }
