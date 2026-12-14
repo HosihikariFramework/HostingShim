@@ -439,7 +439,7 @@ jobs:
           repository: HosihikariFramework/PluginAbstractions
           path: Plugin.Abstractions
 
-      # ui-probe 引用的 UI/Command 契约；落在 Projection/ 下与本地相对布局一致。
+      # ui-probe 的 UI/Command 契约与 async-hook-probe 的 Async/Hook 契约；落在 Projection/ 下与本地相对布局一致。
       - uses: actions/checkout@v7
         with:
           repository: HosihikariProjection/Capabilities
@@ -465,7 +465,7 @@ jobs:
           Invoke-WebRequest -Uri "https://github.com/HosihikariFramework/CSharpLoader/releases/download/v$loader/hosihikari-csharp-$loader.zip" -OutFile "$env:RUNNER_TEMP\loader.zip"
           Expand-Archive -Path "$env:RUNNER_TEMP\loader.zip" -DestinationPath $server -Force
 
-          foreach ($fixture in @('alpha', 'beta', 'ui-probe')) {
+          foreach ($fixture in @('alpha', 'beta', 'ui-probe', 'async-hook-probe')) {
             # 契约走并列检出；Alpha/Beta 不读这两个属性，多传无害。
             dotnet build "Shim/carriers/selfhosted-fixtures/$fixture/$fixture.csproj" -c Release `
               -p:ProjectionRoot="$env:GITHUB_WORKSPACE\Projection" `

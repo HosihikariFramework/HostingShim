@@ -12,9 +12,14 @@
   "carrier": {
     "sharedAssemblies": [
       "Hosihikari.Binding.Abi.dll",
+      "Hosihikari.Binding.dll",
       "Hosihikari.Binding.Bedrock.Interop.dll",
       "Hosihikari.Carrier.dll",
       "Hosihikari.Extension.Abstractions.dll",
+      "Hosihikari.Extension.Async.dll",
+      "Hosihikari.Extension.Async.Bedrock.dll",
+      "Hosihikari.Extension.Hook.dll",
+      "Hosihikari.Extension.Hook.Bedrock.dll",
       "Hosihikari.Extension.Command.dll",
       "Hosihikari.Extension.Command.Bedrock.dll",
       "Hosihikari.Extension.UI.dll",
@@ -22,6 +27,14 @@
       "Hosihikari.Carrier.SelfHosted.Management.dll"
     ],
     "components": [
+      {
+        "assembly": "Hosihikari.Extension.Async.Bedrock.dll",
+        "type": "Hosihikari.Extension.Async.Bedrock.AsyncServiceComponent"
+      },
+      {
+        "assembly": "Hosihikari.Extension.Hook.Bedrock.dll",
+        "type": "Hosihikari.Extension.Hook.Bedrock.HookServiceComponent"
+      },
       {
         "assembly": "Hosihikari.Extension.Command.Bedrock.dll",
         "type": "Hosihikari.Extension.Command.Bedrock.CommandServiceComponent"

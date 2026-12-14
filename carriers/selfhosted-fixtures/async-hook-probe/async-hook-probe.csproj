@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>AsyncHookProbe</AssemblyName>
+    <RootNamespace>Fixture.AsyncHookProbe</RootNamespace>
+    <!-- The carrier package ships the shared layer; the fixture only compiles against it. -->
+    <ProjectionRoot Condition="'$(ProjectionRoot)' == ''">../../../../../Projection</ProjectionRoot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference
+      Include="$(ProjectionRoot)/Capabilities/src/Hosihikari.Extension.Async/Hosihikari.Extension.Async.csproj"
+      Private="false"
+      ExcludeAssets="runtime"
+    />
+    <ProjectReference
+      Include="$(ProjectionRoot)/Capabilities/src/Hosihikari.Extension.Hook/Hosihikari.Extension.Hook.csproj"
+      Private="false"
+      ExcludeAssets="runtime"
+    />
+    <ProjectReference
+      Include="$(ProjectionRoot)/Capabilities/src/Hosihikari.Extension.Command/Hosihikari.Extension.Command.csproj"
+      Private="false"
+      ExcludeAssets="runtime"
+    />
+    <ProjectReference
+      Include="$(PluginAbstractionsProjectPath)"
+      Condition="'$(PluginAbstractionsProjectPath)' != ''"
+      Private="false"
+      ExcludeAssets="runtime"
+    />
+    <ProjectReference
+      Include="../../../../Plugin.Abstractions/src/Hosihikari.Plugin.Abstractions.csproj"
+      Condition="'$(PluginAbstractionsProjectPath)' == ''"
+      Private="false"
+      ExcludeAssets="runtime"
+    />
+  </ItemGroup>
+</Project>

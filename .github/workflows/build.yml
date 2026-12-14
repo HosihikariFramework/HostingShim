@@ -569,6 +569,7 @@ jobs:
           & "$ws\Shim\carriers\selfhosted-management\build-payload.ps1" `
             -CapabilitiesRoot "$ws\Projection\Capabilities" `
             -BedrockBindingRoot "$ws\Projection\Binding.Bedrock" `
+            -BindingIdiomaticRoot "$ws\Projection\Binding.Idiomatic" `
             -AbiRoot "$ws\Projection\Binding.Abi" `
             -LeviLaminaRoot "$ws\Projection\Third\LeviLamina-v0.13.5" `
             -PrelinkExe "$ws\tools\prelink\bin\prelink.exe" `
