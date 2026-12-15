@@ -276,8 +276,8 @@ jobs:
     permissions:
       contents: read
     env: &pins
-      CAPABILITIES_REF: d637aa28191ef04ce6c35bcea76332b624fb0e47
-      BINDING_BEDROCK_REF: 1aa873eefd5bcd586901d3ddbb19b9dafc95631c
+      CAPABILITIES_REF: 311ba587a631db343e681a38ebf4fcf8787b6127
+      BINDING_BEDROCK_REF: febf076aaddc2610cc1a39eeda94ee1806cb3942
       BINDING_IDIOMATIC_REF: cd149822b23dc2a4e293767d943d922efcc1b6bb
       BINDING_ABI_REF: a8777c568e8ce3fa8b81d0dee34356041e05bba4
       BINDING_ENDSTONE_REF: ce62ddf31d1c921ed652ec7f4829d36b8d38a468
@@ -569,6 +569,7 @@ jobs:
           & "$ws\Shim\carriers\selfhosted-management\build-payload.ps1" `
             -CapabilitiesRoot "$ws\Projection\Capabilities" `
             -BedrockBindingRoot "$ws\Projection\Binding.Bedrock" `
+            -BindingIdiomaticRoot "$ws\Projection\Binding.Idiomatic" `
             -AbiRoot "$ws\Projection\Binding.Abi" `
             -LeviLaminaRoot "$ws\Projection\Third\LeviLamina-v0.13.5" `
             -PrelinkExe "$ws\tools\prelink\bin\prelink.exe" `

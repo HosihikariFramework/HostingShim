@@ -22,7 +22,7 @@ $launcher = Join-Path $server 'hosihikari-server.exe'
 if (-not (Test-Path $launcher)) {
     throw "hosihikari-server.exe is missing in $server"
 }
-foreach ($fixture in @('alpha', 'beta')) {
+foreach ($fixture in @('alpha', 'beta', 'async-hook-probe')) {
     if (-not (Test-Path (Join-Path $server "plugins/$fixture/hosihikari.json"))) {
         throw "fixture $fixture is not staged under plugins/"
     }
@@ -33,6 +33,7 @@ $botModules = $env:HOSIHIKARI_BOT_MODULES
 $botScript = Join-Path $PSScriptRoot 'delivery-probe/bot.mjs'
 $uiMark = 'ui' + (Get-Random -Maximum 999999)
 $probeData = Join-Path $server 'data/hosihikari/ui-probe/ui-probe.txt'
+$asyncProbeData = Join-Path $server 'data/hosihikari/async-hook-probe/async-hook-probe.txt'
 $bot = $null
 $botOut = $null
 $botErr = $null
@@ -176,6 +177,35 @@ if ($botModules -and $probeReady) {
 }
 Send 'tickingarea remove smoke_cmd'
 
+# Async/Hook 腿：探针自己轮询两个能力就绪后才注册命令。
+$asyncMark = 'ah' + (Get-Random -Maximum 999999)
+function Wait-Probe([string]$pattern, [int]$seconds = 20) {
+    for ($attempt = 0; $attempt -lt $seconds; ++$attempt) {
+        if ((Test-Path $asyncProbeData) -and ((Get-Content -Raw -Encoding UTF8 $asyncProbeData) -match $pattern)) {
+            return $true
+        }
+        Start-Sleep -Seconds 1
+    }
+    return $false
+}
+if (-not (Wait-Probe 'ASYNC-READY' 30)) { throw 'the async-hook probe never reported ready' }
+Send "probe-async $asyncMark"
+if (-not (Wait-Probe "ASYNC-DONE mark=\[$asyncMark\]" 30)) { throw 'the async assertions did not finish' }
+Send "probe-hook $asyncMark"
+if (-not (Wait-Probe 'HOOK-HIT high' 20)) { throw 'the tick detours never fired' }
+Send "probe-hook-stats $asyncMark"
+Start-Sleep -Milliseconds 800
+Send "probe-hook-stats $asyncMark"
+Start-Sleep -Seconds 2
+Send "probe-hook-stats $asyncMark"
+Start-Sleep -Milliseconds 500
+Send "probe-hook-stop $asyncMark"
+if (-not (Wait-Probe 'HOOK-STOPPED' 15)) { throw 'the detours did not stop' }
+Start-Sleep -Milliseconds 500
+Send "probe-hook-stats $asyncMark"
+Start-Sleep -Seconds 3
+Send "probe-hook-stats $asyncMark"
+
 $process.StandardInput.WriteLine('stop')
 $process.StandardInput.Close()
 
@@ -243,6 +273,37 @@ if ($botModules) {
     if ($probeText -match 'FORM-ERROR') { Fail 'the probe logged FORM-ERROR' }
     if ($text -match 'FORM-ERROR') { Fail 'FORM-ERROR reached the console' }
 }
+
+# Async/Hook 腿的断言：异步回调落在服务器线程、上下文已装、故障透传；detour 按优先级
+# 先 High 后 Low、在服务器线程、计数随 tick 上升，摘钩后冻结且句柄已死。
+$asyncText = if (Test-Path $asyncProbeData) { Get-Content -Raw -Encoding UTF8 $asyncProbeData } else { '' }
+foreach ($line in @(
+    "ASYNC-POSTS ok=\[True\] mark=\[$asyncMark\]",
+    "ASYNC-FAULT ok=\[True\] mark=\[$asyncMark\]",
+    "ASYNC-AWAIT ok=\[True\] mark=\[$asyncMark\]",
+    "ASYNC-CONTEXT ok=\[True\] mark=\[$asyncMark\]",
+    "ASYNC-DONE mark=\[$asyncMark\]")) {
+    if ($asyncText -notmatch $line) { Fail "the async leg is missing $line" }
+}
+$highIndex = $asyncText.IndexOf('HOOK-HIT high')
+$lowIndex = $asyncText.IndexOf('HOOK-HIT low')
+if ($highIndex -lt 0 -or $lowIndex -lt 0 -or $highIndex -gt $lowIndex) {
+    Fail 'the High detour did not run before the Low one'
+}
+if ($asyncText -notmatch 'HOOK-HIT high same-thread=\[True\]') { Fail 'the detour did not run on the server thread' }
+$stats = [regex]::Matches($asyncText, "HOOK-STATS high=\[(\d+)\] low=\[(\d+)\].*?mark=\[$asyncMark\]")
+if ($stats.Count -lt 5) { Fail "expected five stats reports, saw $($stats.Count)" }
+$first = [int]$stats[0].Groups[1].Value
+$second = [int]$stats[1].Groups[1].Value
+$third = [int]$stats[2].Groups[1].Value
+$frozen = [int]$stats[3].Groups[1].Value
+$later = [int]$stats[4].Groups[1].Value
+if ($first -le 0 -or $second -le $first -or $third -le $second) { Fail 'the detour counter did not rise while installed' }
+if ($frozen -ne $later) { Fail "the detour still ran after stop ($frozen then $later)" }
+if ($asyncText -notmatch 'HOOK-STOPPED high=\[False\] low=\[False\]') { Fail 'the detours were not reported disposed' }
+if ($asyncText -notmatch 'installed=\[False\] installed=\[False\]') { Fail 'a stopped detour still reports installed' }
+if ($asyncText -match 'PROBE-ERROR') { Fail 'the async-hook probe logged PROBE-ERROR' }
+if ($text -match 'PROBE-ERROR') { Fail 'PROBE-ERROR reached the console' }
 
 Write-Host "PASS  self-hosted Windows live smoke; log at $log"
 exit 0

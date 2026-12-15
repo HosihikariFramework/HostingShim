@@ -3,6 +3,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$CapabilitiesRoot,
     [Parameter(Mandatory = $true)][string]$BedrockBindingRoot,
+    [Parameter(Mandatory = $true)][string]$BindingIdiomaticRoot,
     [Parameter(Mandatory = $true)][string]$AbiRoot,
     [Parameter(Mandatory = $true)][string]$Output,
     # 垫片的三个前置：v0.13.5 头文件、prelink、1.21.3 运行时数据；clang-cl 由调用方给。
@@ -26,12 +27,16 @@ $shared = @(
     "-p:ExtensionCommandProjectPath=$CapabilitiesRoot\src\Hosihikari.Extension.Command\Hosihikari.Extension.Command.csproj",
     "-p:AbiProjectPath=$AbiRoot\src\Hosihikari.Binding.Abi\Hosihikari.Binding.Abi.csproj",
     "-p:BedrockInteropProjectPath=$BedrockBindingRoot\src\Hosihikari.Binding.Bedrock.Interop\Hosihikari.Binding.Bedrock.Interop.csproj",
-    "-p:BedrockIdiomaticProjectPath=$BedrockBindingRoot\src\Hosihikari.Binding.Bedrock\Hosihikari.Binding.Bedrock.csproj"
+    "-p:IdiomaticProjectPath=$(Join-Path $BindingIdiomaticRoot 'src\Hosihikari.Binding\Hosihikari.Binding.csproj')"
 )
 
 foreach ($name in @(
     'Hosihikari.Extension.Abstractions',
     'Hosihikari.Carrier',
+    'Hosihikari.Extension.Async',
+    'Hosihikari.Extension.Async.Bedrock',
+    'Hosihikari.Extension.Hook',
+    'Hosihikari.Extension.Hook.Bedrock',
     'Hosihikari.Extension.Command',
     'Hosihikari.Extension.Command.Bedrock',
     'Hosihikari.Extension.UI',
