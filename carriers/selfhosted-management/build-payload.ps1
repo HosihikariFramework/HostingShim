@@ -33,6 +33,8 @@ $shared = @(
 foreach ($name in @(
     'Hosihikari.Extension.Abstractions',
     'Hosihikari.Carrier',
+    'Hosihikari.Extension.Event',
+    'Hosihikari.Extension.Event.Bedrock',
     'Hosihikari.Extension.Async',
     'Hosihikari.Extension.Async.Bedrock',
     'Hosihikari.Extension.Hook',

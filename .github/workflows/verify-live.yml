@@ -465,7 +465,7 @@ jobs:
           Invoke-WebRequest -Uri "https://github.com/HosihikariFramework/CSharpLoader/releases/download/v$loader/hosihikari-csharp-$loader.zip" -OutFile "$env:RUNNER_TEMP\loader.zip"
           Expand-Archive -Path "$env:RUNNER_TEMP\loader.zip" -DestinationPath $server -Force
 
-          foreach ($fixture in @('alpha', 'beta', 'ui-probe', 'async-hook-probe')) {
+          foreach ($fixture in @('alpha', 'beta', 'ui-probe', 'async-hook-probe', 'event-probe')) {
             # 契约走并列检出；Alpha/Beta 不读这两个属性，多传无害。
             dotnet build "Shim/carriers/selfhosted-fixtures/$fixture/$fixture.csproj" -c Release `
               -p:ProjectionRoot="$env:GITHUB_WORKSPACE\Projection" `
@@ -481,4 +481,8 @@ jobs:
         shell: pwsh
         env:
           HOSIHIKARI_BOT_MODULES: ${{ vars.HOSIHIKARI_BOT_MODULES }}
-        run: pwsh -File Shim/carriers/selfhosted-windows/smoke.ps1 -ServerRoot $env:SERVER -DelaySeconds 45
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:HOSIHIKARI_BOT_MODULES)) {
+            throw 'HOSIHIKARI_BOT_MODULES must be configured for the self-hosted Windows smoke'
+          }
+          pwsh -File Shim/carriers/selfhosted-windows/smoke.ps1 -ServerRoot $env:SERVER -DelaySeconds 45

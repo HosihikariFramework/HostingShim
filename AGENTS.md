@@ -86,7 +86,14 @@ staged under `plugins/`, and exercises a loader package when one is present. Its
 `online-mode=false` plus `allow-list=false`; without the variable they print `SKIP ui`. The bot
 drives `ui form|message|modal|cancel <mark>` over `command_request`, after one console leg that
 must report `NO-PLAYER`. The probe must log the element order, one `UPDATE-REFUSED`, a dead
-handle in every callback, `Button2`, `Upper` and a cancel close, with no `FORM-ERROR`.
+handle in every callback, `Button2`, `Upper` and a cancel close, with no `FORM-ERROR`. The
+`event-probe` fixture is always staged: it logs `EVENTS-READY` once `EventExtension.IsAvailable`
+turns true, and with `HOSIHIKARI_BOT_MODULES` set a second bot (`BDS_BOT_MODE=events`,
+`BDS_BOT_NAME=EventBot`) checks the chat rewrite echo and cancelled-line silence; the probe log
+(appended, never truncated) is slice-read from the offset before that bot connects and must show
+JOIN, CHAT, REWRITTEN, CANCELLED and LEAVE in order for this run's mark, with no `EVENT-ERROR`.
+Without the variable the event leg prints `SKIP event`; the self-hosted Windows workflow requires
+the variable so the leg cannot silently disappear.
 
 ## Invariants
 

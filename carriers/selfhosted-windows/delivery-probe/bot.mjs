@@ -24,6 +24,15 @@ const port = Number(process.env.BDS_PORT || 19182);
 const username = process.env.BDS_BOT_NAME || 'SmokeBot';
 
 const MARK = process.env.BDS_BOT_MARK || 'r1';
+// ui: the form chain below. events: chat rewrite/cancel round trip for the event probe.
+const mode = process.env.BDS_BOT_MODE || 'ui';
+const events = {
+  rewriteSeen: false,
+  cancelSent: false,
+  cancelLeaked: false,
+  finished: false,
+  timer: null,
+};
 let submitted = false;
 let messageAnswered = false;
 let modalAnswered = false;
@@ -52,6 +61,19 @@ const leave = (code) => {
     client.disconnect();
   } catch {}
   setTimeout(() => process.exit(code), 500);
+};
+
+const finishEvents = () => {
+  if (events.finished) return;
+  events.finished = true;
+  if (events.timer) {
+    clearTimeout(events.timer);
+    events.timer = null;
+  }
+  const cancelSilent = events.cancelSent && !events.cancelLeaked;
+  console.log(`EVENTS_DONE rewriteEcho=[${events.rewriteSeen}] cancelSilent=[${cancelSilent}]`);
+  console.log('LEAVING');
+  leave(events.rewriteSeen && cancelSilent ? 0 : 1);
 };
 
 const nearestVersion = (protocol) => {
@@ -148,7 +170,26 @@ client.on('server_settings_response', (packet) => {
 
 client.on('text', (packet) => {
   const message = packet?.body?.message ?? packet?.message ?? '';
-  console.log('TEXT ' + JSON.stringify(typeof message === 'string' ? message : packet?.body ?? message));
+  const text = typeof message === 'string' ? message : (packet?.body ?? message);
+  console.log('TEXT ' + JSON.stringify(text));
+  if (mode !== 'events' || typeof text !== 'string') return;
+  if (text.includes(`REWRITTEN rewrite-me-${MARK}`) && !events.rewriteSeen && !events.cancelSent) {
+    events.rewriteSeen = true;
+    events.cancelSent = true;
+    if (events.timer) {
+      clearTimeout(events.timer);
+      events.timer = null;
+    }
+    console.log('EVENT-REWRITE-SEEN');
+    say(`cancel-me-${MARK}`);
+    // 2 秒窗口内等服务端广播；被取消的那条不该出现。
+    events.timer = setTimeout(() => finishEvents(), 2000);
+    return;
+  }
+  if (text.includes(`cancel-me-${MARK}`)) {
+    events.cancelLeaked = true;
+    console.log('EVENT-CANCEL-LEAKED');
+  }
 });
 
 const answer = (form_id, data) => {
@@ -283,6 +324,16 @@ client.on('modal_form_request', (packet) => {
 
 client.on('spawn', () => {
   console.log('SPAWNED');
+  if (mode === 'events') {
+    setTimeout(() => {
+      say(`rewrite-me-${MARK}`);
+      events.timer = setTimeout(() => {
+        console.log('NO_REWRITE_ECHO');
+        finishEvents();
+      }, 10000);
+    }, 1200);
+    return;
+  }
   // 先发一条原版命令确认 command_request 通路，再跑表单链。
   setTimeout(() => sendCommand('/list', 'LIST-COMMANDED'), 400);
   // 探版本：52 是旧 schema 的 varint 猜测（服务端按 zigzag 解成 26），78 = zigzag(39=CurrentVersion)。

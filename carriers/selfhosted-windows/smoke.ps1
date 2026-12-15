@@ -22,7 +22,7 @@ $launcher = Join-Path $server 'hosihikari-server.exe'
 if (-not (Test-Path $launcher)) {
     throw "hosihikari-server.exe is missing in $server"
 }
-foreach ($fixture in @('alpha', 'beta', 'async-hook-probe')) {
+foreach ($fixture in @('alpha', 'beta', 'async-hook-probe', 'event-probe')) {
     if (-not (Test-Path (Join-Path $server "plugins/$fixture/hosihikari.json"))) {
         throw "fixture $fixture is not staged under plugins/"
     }
@@ -32,11 +32,17 @@ foreach ($fixture in @('alpha', 'beta', 'async-hook-probe')) {
 $botModules = $env:HOSIHIKARI_BOT_MODULES
 $botScript = Join-Path $PSScriptRoot 'delivery-probe/bot.mjs'
 $uiMark = 'ui' + (Get-Random -Maximum 999999)
+$eventMark = 'ev' + (Get-Random -Maximum 999999)
 $probeData = Join-Path $server 'data/hosihikari/ui-probe/ui-probe.txt'
 $asyncProbeData = Join-Path $server 'data/hosihikari/async-hook-probe/async-hook-probe.txt'
+$eventProbeData = Join-Path $server 'data/hosihikari/event-probe/event-probe.txt'
 $bot = $null
 $botOut = $null
 $botErr = $null
+$eventBot = $null
+$eventBotOut = $null
+$eventBotErr = $null
+$eventLogOffset = 0
 $serverPort = '19182'
 if ($botModules) {
     if (-not (Test-Path $botScript)) { throw "the UI bot is missing at $botScript" }
@@ -103,6 +109,25 @@ if ($botModules) {
         }
         Start-Sleep -Seconds 1
     }
+}
+# The event probe polls the capability and writes EVENTS-READY once the hooks are attached.
+$eventsReady = $false
+for ($attempt = 0; $attempt -lt 30; $attempt++) {
+    if (Test-Path $eventProbeData) {
+        $eventReady = Get-Content -Raw -Encoding UTF8 $eventProbeData
+        if ($eventReady -match 'EVENTS-READY') {
+            $eventsReady = $true
+            break
+        }
+    }
+    Start-Sleep -Seconds 1
+}
+
+function Read-Appended([string]$path, [long]$offset) {
+    if (-not (Test-Path $path)) { return '' }
+    $bytes = [System.IO.File]::ReadAllBytes($path)
+    if ($offset -ge $bytes.Length) { return '' }
+    return [System.Text.Encoding]::UTF8.GetString($bytes, [int]$offset, [int]($bytes.Length - $offset))
 }
 
 # 命令一律从控制台行内执行；execute as 那条换到非玩家 actor 来源。
@@ -176,6 +201,42 @@ if ($botModules -and $probeReady) {
     Set-Content -Path $botLog -Value ($botOut.Result + $botErr.Result) -Encoding utf8
 }
 Send 'tickingarea remove smoke_cmd'
+
+# Event leg: the event-probe must be staged and ready; the bot runs after the UI leg with its
+# own mark and name, and the probe log is slice-read from the offset before this bot connected
+# (the probe log appends across runs).
+if ($botModules) {
+    if (-not $eventsReady) { throw 'the event-probe never reported ready' }
+    $eventLogOffset = if (Test-Path $eventProbeData) { (Get-Item $eventProbeData).Length } else { 0 }
+    $eventBotLog = Join-Path $server 'event-bot.log'
+    $eventInfo = [System.Diagnostics.ProcessStartInfo]::new('node')
+    $eventInfo.ArgumentList.Add($botScript)
+    $eventInfo.WorkingDirectory = $server
+    $eventInfo.UseShellExecute = $false
+    $eventInfo.RedirectStandardOutput = $true
+    $eventInfo.RedirectStandardError = $true
+    $eventInfo.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+    $eventInfo.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+    $eventInfo.Environment['HOSIHIKARI_BOT_MODULES'] = $botModules
+    $eventInfo.Environment['BDS_BOT_MODE'] = 'events'
+    $eventInfo.Environment['BDS_BOT_MARK'] = $eventMark
+    $eventInfo.Environment['BDS_BOT_NAME'] = 'EventBot'
+    $eventInfo.Environment['BDS_PORT'] = $serverPort
+    $eventBot = [System.Diagnostics.Process]::Start($eventInfo)
+    $eventBotOut = $eventBot.StandardOutput.ReadToEndAsync()
+    $eventBotErr = $eventBot.StandardError.ReadToEndAsync()
+    if (-not $eventBot.WaitForExit(90000)) {
+        $eventBot.Kill()
+        throw 'the event bot did not finish within 90 seconds'
+    }
+    Set-Content -Path $eventBotLog -Value ($eventBotOut.Result + $eventBotErr.Result) -Encoding utf8
+    for ($attempt = 0; $attempt -lt 15; $attempt++) {
+        if ((Read-Appended $eventProbeData $eventLogOffset) -match 'LEAVE name=\[EventBot\]') { break }
+        Start-Sleep -Seconds 1
+    }
+} else {
+    Write-Host 'SKIP event (HOSIHIKARI_BOT_MODULES is not set)'
+}
 
 # Async/Hook 腿：探针自己轮询两个能力就绪后才注册命令。
 $asyncMark = 'ah' + (Get-Random -Maximum 999999)
@@ -304,6 +365,43 @@ if ($asyncText -notmatch 'HOOK-STOPPED high=\[False\] low=\[False\]') { Fail 'th
 if ($asyncText -notmatch 'installed=\[False\] installed=\[False\]') { Fail 'a stopped detour still reports installed' }
 if ($asyncText -match 'PROBE-ERROR') { Fail 'the async-hook probe logged PROBE-ERROR' }
 if ($text -match 'PROBE-ERROR') { Fail 'PROBE-ERROR reached the console' }
+
+# Event leg assertions: EVENTS-READY, the bot saw the rewrite and not the cancelled line, and
+# the probe logged JOIN -> CHAT -> REWRITTEN/CANCELLED -> LEAVE for this run's EventBot.
+if (-not $eventsReady) { Fail 'the event-probe never reported ready' }
+$eventText = if (Test-Path $eventProbeData) { Get-Content -Raw -Encoding UTF8 $eventProbeData } else { '' }
+if ($eventText -match 'EVENT-ERROR') { Fail 'the event-probe logged EVENT-ERROR' }
+if ($text -match 'EVENT-ERROR') { Fail 'EVENT-ERROR reached the console' }
+if ($botModules) {
+    $eventBotText = if ($eventBot) { $eventBotOut.Result + $eventBotErr.Result } else { '' }
+    if ($eventBot -and $eventBot.ExitCode -ne 0) { Fail "the event bot exited $($eventBot.ExitCode); see event-bot.log" }
+    if ($eventBotText -notmatch 'EVENTS_DONE rewriteEcho=\[True\] cancelSilent=\[True\]') {
+        Fail 'the event bot did not see the rewrite and a silent cancel'
+    }
+    $eventRunText = Read-Appended $eventProbeData $eventLogOffset
+    if ($eventRunText -notmatch 'JOIN name=\[EventBot\] xuid=\[[^\]]*\] native=\[True\]') {
+        Fail 'the event probe did not log the join with a native player'
+    }
+    if ($eventRunText -notmatch "CHAT name=\[EventBot\] msg=\[rewrite-me-$eventMark\]") {
+        Fail 'the event probe did not log the rewritten chat'
+    }
+    if ($eventRunText -notmatch "REWRITTEN to=\[REWRITTEN rewrite-me-$eventMark\]") {
+        Fail 'the chat rewrite was not written back'
+    }
+    if ($eventRunText -notmatch "CANCELLED msg=\[cancel-me-$eventMark\]") {
+        Fail 'the cancelled chat was not logged'
+    }
+    if ($eventRunText -notmatch 'LEAVE name=\[EventBot\]') {
+        Fail 'the event probe did not log the leave'
+    }
+    $eventJoinIndex = $eventRunText.IndexOf('JOIN name=[EventBot]')
+    $eventChatIndex = $eventRunText.IndexOf("CHAT name=[EventBot] msg=[rewrite-me-$eventMark]")
+    $eventCancelIndex = $eventRunText.IndexOf("CANCELLED msg=[cancel-me-$eventMark]")
+    $eventLeaveIndex = $eventRunText.IndexOf('LEAVE name=[EventBot]')
+    if ($eventJoinIndex -lt 0 -or $eventChatIndex -le $eventJoinIndex -or $eventCancelIndex -le $eventChatIndex -or $eventLeaveIndex -le $eventCancelIndex) {
+        Fail 'the event probe did not log JOIN -> CHAT -> CANCELLED -> LEAVE in order'
+    }
+}
 
 Write-Host "PASS  self-hosted Windows live smoke; log at $log"
 exit 0
