@@ -27,7 +27,7 @@ $shared = @(
     "-p:ExtensionCommandProjectPath=$CapabilitiesRoot\src\Hosihikari.Extension.Command\Hosihikari.Extension.Command.csproj",
     "-p:AbiProjectPath=$AbiRoot\src\Hosihikari.Binding.Abi\Hosihikari.Binding.Abi.csproj",
     "-p:BedrockInteropProjectPath=$BedrockBindingRoot\src\Hosihikari.Binding.Bedrock.Interop\Hosihikari.Binding.Bedrock.Interop.csproj",
-    "-p:BedrockIdiomaticProjectPath=$(Join-Path $BindingIdiomaticRoot 'src\Hosihikari.Binding\Hosihikari.Binding.csproj')"
+    "-p:IdiomaticProjectPath=$(Join-Path $BindingIdiomaticRoot 'src\Hosihikari.Binding\Hosihikari.Binding.csproj')"
 )
 
 foreach ($name in @(
