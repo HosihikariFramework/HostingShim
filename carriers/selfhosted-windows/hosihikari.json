@@ -16,6 +16,8 @@
       "Hosihikari.Binding.Bedrock.Interop.dll",
       "Hosihikari.Carrier.dll",
       "Hosihikari.Extension.Abstractions.dll",
+      "Hosihikari.Extension.Event.dll",
+      "Hosihikari.Extension.Event.Bedrock.dll",
       "Hosihikari.Extension.Async.dll",
       "Hosihikari.Extension.Async.Bedrock.dll",
       "Hosihikari.Extension.Hook.dll",
@@ -27,6 +29,10 @@
       "Hosihikari.Carrier.SelfHosted.Management.dll"
     ],
     "components": [
+      {
+        "assembly": "Hosihikari.Extension.Event.Bedrock.dll",
+        "type": "Hosihikari.Extension.Event.Bedrock.EventPublisherComponent"
+      },
       {
         "assembly": "Hosihikari.Extension.Async.Bedrock.dll",
         "type": "Hosihikari.Extension.Async.Bedrock.AsyncServiceComponent"
