@@ -21,6 +21,8 @@
       "Hosihikari.Extension.Abstractions.dll",
       "Hosihikari.Extension.Event.dll",
       "Hosihikari.Extension.Event.Endstone.dll",
+      "Hosihikari.Extension.Hook.dll",
+      "Hosihikari.Extension.Hook.Endstone.dll",
       "Hosihikari.Extension.Async.dll",
       "Hosihikari.Extension.Async.Endstone.dll",
       "Hosihikari.Extension.UI.dll",
@@ -40,6 +42,10 @@
       {
         "assembly": "Hosihikari.Extension.Async.Endstone.dll",
         "type": "Hosihikari.Extension.Async.Endstone.AsyncServiceComponent"
+      },
+      {
+        "assembly": "Hosihikari.Extension.Hook.Endstone.dll",
+        "type": "Hosihikari.Extension.Hook.Endstone.HookServiceComponent"
       },
       {
         "assembly": "Hosihikari.Extension.UI.Endstone.dll",
