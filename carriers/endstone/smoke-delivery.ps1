@@ -16,10 +16,14 @@
     update, so the probe's TryUpdate must be refused and the client must never
     see a server_settings_response; every callback must still see a dead handle.
 
-    The probe polls EventExtension.IsAvailable and CommandExtension.IsAvailable
-    on the scheduler and writes EVENTS-READY / COMMANDS-READY; both components
-    attach in the carrier's own enable, so this is the gate the driver waits on,
-    not ENABLED. No command may be sent before COMMANDS-READY.
+    The probe polls EventExtension.IsAvailable, CommandExtension.IsAvailable and
+    HookExtension.IsAvailable on the scheduler and writes EVENTS-READY /
+    COMMANDS-READY / HOOK-READY; all components attach in the carrier's own enable,
+    so these are the gates the driver waits on, not ENABLED. No command may be
+    sent before COMMANDS-READY. After the command legs the driver exercises the
+    Endstone hook bridge: probe-hook installs High/Low detours on a VirtualAlloc
+    fixture page, probe-hook-stats reports counters, probe-hook-stop unhooks and
+    checks the restored target (Windows only; non-Windows logs HOOK-SKIP).
 
     Prerequisites, all on the operator's side:
       - a server root with Endstone and the carrier already deployed
@@ -91,13 +95,13 @@ $hostManifestPath = Join-Path $server 'plugins\hosihikari\hosihikari.json'
 if (-not (Test-Path $hostPlugin)) { throw "the host is not deployed under $server; run carriers\endstone\deploy.bat first" }
 if (-not (Test-Path $hostManifestPath)) { throw "the host payload is missing: $hostManifestPath" }
 $hostManifest = Get-Content $hostManifestPath -Raw | ConvertFrom-Json
-foreach ($assembly in 'Hosihikari.Extension.Event.Endstone.dll', 'Hosihikari.Extension.UI.Endstone.dll', 'Hosihikari.Extension.Command.Endstone.dll') {
+foreach ($assembly in 'Hosihikari.Extension.Event.Endstone.dll', 'Hosihikari.Extension.UI.Endstone.dll', 'Hosihikari.Extension.Command.Endstone.dll', 'Hosihikari.Extension.Hook.dll', 'Hosihikari.Extension.Hook.Endstone.dll') {
     if (-not ($hostManifest.carrier.sharedAssemblies -contains $assembly)) {
         throw "the host payload does not declare $assembly; redeploy the carrier"
     }
 }
 $componentTypes = @($hostManifest.carrier.components | ForEach-Object { $_.type })
-foreach ($component in 'EventPublisherComponent', 'UiServiceComponent', 'CommandServiceComponent') {
+foreach ($component in 'EventPublisherComponent', 'UiServiceComponent', 'CommandServiceComponent', 'HookServiceComponent') {
     if (-not ($componentTypes -match $component)) {
         throw "the host payload does not start $component; redeploy the carrier"
     }
@@ -190,7 +194,7 @@ $lines = @(
     '('
     # The probe's marker is the gate: the publisher attaches listeners in the
     # carrier's own enable, which may run after the probe's.
-    '  powershell -NoProfile -Command "while (-not ((Test-Path ''' + $delivered + ''') -and (Select-String -Path ''' + $delivered + ''' -SimpleMatch -Pattern EVENTS-READY -Quiet -ErrorAction SilentlyContinue))) { Start-Sleep -Milliseconds 250 }"'
+    '  powershell -NoProfile -Command "while (-not ((Test-Path ''' + $delivered + ''') -and (Select-String -Path ''' + $delivered + ''' -SimpleMatch -Pattern EVENTS-READY -Quiet -ErrorAction SilentlyContinue) -and (Select-String -Path ''' + $delivered + ''' -SimpleMatch -Pattern HOOK-READY -Quiet -ErrorAction SilentlyContinue))) { Start-Sleep -Milliseconds 250 }"'
     '  ping -n 3 127.0.0.1 >nul'
     '  echo plugins'
     # The bot's spawn is the chunk gate; the summon is refused before it.
@@ -209,6 +213,12 @@ $lines = @(
     '  echo probe-cmd 7 hello'
     '  ping -n 4 127.0.0.1 >nul'
     '  echo probe-admin console'
+    '  ping -n 4 127.0.0.1 >nul'
+    '  echo probe-hook'
+    '  ping -n 4 127.0.0.1 >nul'
+    '  echo probe-hook-stats'
+    '  ping -n 3 127.0.0.1 >nul'
+    '  echo probe-hook-stop'
     '  ping -n 4 127.0.0.1 >nul'
     '  powershell -NoProfile -Command "while (-not (Test-Path ''' + $botExit + ''')) { Start-Sleep -Milliseconds 250 }"'
     # Give the quit event a bounded window before stopping.
@@ -231,16 +241,19 @@ $stopRun = {
     $run.WaitForExit(5000) | Out-Null
 }
 
-# Wait for the gate: the probe enabled and the event publisher attached.
+# Wait for the gate: the probe enabled, the event publisher attached, commands
+# registered, and the hook component reported available.
 $probeDeadline = (Get-Date).AddSeconds($bootSeconds + 90)
 while ((Get-Date) -lt $probeDeadline) {
-    if ((Test-Path $delivered) -and (Get-Content $delivered -Raw) -match '(?m)^COMMANDS-READY\s*$') { break }
+    $readyText = if (Test-Path $delivered) { Get-Content $delivered -Raw } else { '' }
+    if ($readyText -match '(?m)^ENABLED\s*$' -and $readyText -match '(?m)^EVENTS-READY\s*$' -and $readyText -match '(?m)^COMMANDS-READY\s*$' -and $readyText -match '(?m)^HOOK-READY\s*$') { break }
     if ($run.HasExited) { throw 'the server exited before the probe was ready' }
     Start-Sleep -Milliseconds 500
 }
-if (-not ((Test-Path $delivered) -and (Get-Content $delivered -Raw) -match '(?m)^ENABLED\s*$' -and (Get-Content $delivered -Raw) -match '(?m)^EVENTS-READY\s*$' -and (Get-Content $delivered -Raw) -match '(?m)^COMMANDS-READY\s*$')) {
+$readyText = if (Test-Path $delivered) { Get-Content $delivered -Raw } else { '' }
+if (-not ($readyText -match '(?m)^ENABLED\s*$' -and $readyText -match '(?m)^EVENTS-READY\s*$' -and $readyText -match '(?m)^COMMANDS-READY\s*$' -and $readyText -match '(?m)^HOOK-READY\s*$')) {
     & $stopRun
-    throw 'the probe never reached ENABLED + EVENTS-READY + COMMANDS-READY'
+    throw 'the probe never reached ENABLED + EVENTS-READY + COMMANDS-READY + HOOK-READY'
 }
 Write-Host '== probe ready; connecting the client =='
 
@@ -303,6 +316,8 @@ $formSubmits = ([regex]::Matches($text, 'FORM-SUBMIT ')).Count
 $messageSubmits = ([regex]::Matches($text, 'FORM-MESSAGE-SUBMIT ')).Count
 $modalSubmits = ([regex]::Matches($text, 'FORM-MODAL-SUBMIT ')).Count
 $eventsReady = ([regex]::Matches($text, '(?m)^EVENTS-READY\s*$')).Count
+$hookReady = ([regex]::Matches($text, '(?m)^HOOK-READY\s*$')).Count
+$hookStopped = ([regex]::Matches($text, '(?m)^HOOK-STOPPED\s*$')).Count
 $checks = @(
     @{ Name = 'the server runs 1.26.65.1'; Ok = ($logText -match 'Version: 1\.26\.65\.1') },
     @{ Name = 'the Endstone version matches the root'; Ok = ($logText -match 'Endstone version: 0\.11\.16 \(Minecraft: 26\.65\)') },
@@ -312,6 +327,17 @@ $checks = @(
     @{ Name = 'probe was enabled'; Ok = ($text -match '(?m)^ENABLED\s*$') },
     @{ Name = 'the event publisher came up'; Ok = ($eventsReady -eq 1) },
     @{ Name = 'the command component came up'; Ok = (([regex]::Matches($text, '(?m)^COMMANDS-READY\s*$')).Count -eq 1) },
+    @{ Name = 'the hook component came up'; Ok = ($hookReady -eq 1) },
+    @{ Name = 'the probe installed both detours'; Ok = ($text -match '(?m)^HOOK-INSTALLED high=\[True\] low=\[True\] originalsDistinct=\[True\]\s*$') },
+    @{ Name = 'the detour chain ran high then low'; Ok = ($text -match '(?m)^HOOK-ORDER \[high,low\]\s*$') },
+    @{ Name = 'the chain transformed the target result'; Ok = ($text -match '(?m)^HOOK-RESULT value=\[120\] high=\[1\] low=\[1\]\s*$') },
+    @{ Name = 'each detour ran exactly once'; Ok = ($text -match '(?m)^HOOK-CALLS high=\[1\] low=\[1\]\s*$') },
+    @{ Name = 'the bridge refused data and null targets'; Ok = ($text -match '(?m)^HOOK-REFUSE data=\[True\] null=\[True\]\s*$') },
+    @{ Name = 'the stats leg saw installed hooks and counters'; Ok = ($text -match '(?m)^HOOK-STATS available=\[True\] high=\[1\] low=\[1\] highInstalled=\[True\] lowInstalled=\[True\]\s*$') },
+    @{ Name = 'unhook restored the target bytes'; Ok = ($text -match '(?m)^HOOK-RESTORE value=\[7\] high=\[1\] low=\[1\] unchanged=\[True\]\s*$') },
+    @{ Name = 'the probe stop leg ran once'; Ok = ($hookStopped -eq 1) },
+    @{ Name = 'no hook error'; Ok = ($text -notmatch 'HOOK-ERROR') },
+    @{ Name = 'no hook skip on Windows'; Ok = ($text -notmatch 'HOOK-SKIP') },
     @{ Name = 'the console ran the command with typed arguments'; Ok = (([regex]::Matches($text, '(?m)^CMD name=\[Server\] count=\[7\] word=\[hello\] mark=\[hello\] player=\[False\] actor=\[False\] level=\[Host\] perm=\[True\]')).Count -ge 2) },
     @{ Name = 'console replies reached the log'; Ok = (([regex]::Matches($logText, 'CMD-OK hello')).Count -ge 2) },
     @{ Name = 'the player ran the command with a real sender'; Ok = ($text -match "(?m)^CMD name=\[$BotName\] count=\[9\] word=\[$markPattern\] mark=\[$markPattern\] player=\[True\] actor=\[True\] level=\[Any\] perm=\[False\]") },

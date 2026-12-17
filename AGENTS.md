@@ -55,13 +55,21 @@ log the element order, exactly one update, and a dead handle inside every callba
 `FORM-ERROR`.
 
 `carriers\endstone\smoke-delivery.ps1` is the Endstone counterpart. It deploys
-`carriers/endstone/delivery-probe/`, waits for the probe to report `EVENTS-READY`, drives a real
+`carriers/endstone/delivery-probe/`, gates startup on the probe's readiness markers
+(`EVENTS-READY`, `COMMANDS-READY`, `HOOK-READY`), drives a real
 client through join, chat write-back, cancel-silence, leave and the same element/message/modal/
 cancel chain, then requires a clean stop. The enable order here is inverted: the event publisher
 attaches its listeners in the carrier's own enable, which may run after the probe's, so the probe
 polls `EventExtension.IsAvailable` on the scheduler and the script gates the client on
 `EVENTS-READY`, not `ENABLED`; it polls `CommandExtension.IsAvailable` the same way and the
-script additionally gates every command on `COMMANDS-READY`. The command chain runs first, over
+script additionally gates every command on `COMMANDS-READY`, and polls
+`HookExtension.IsAvailable` for `HOOK-READY`. After the command legs the driver runs
+`probe-hook`, `probe-hook-stats` and `probe-hook-stop`: the probe installs High(100)/Low(300)
+detours on a Windows VirtualAlloc fixture page (`mov eax,7; 7 nops; ret`) and asserts chain
+order `high,low`, the transformed result 120 (7 -> +5 -> x10), refusal of data/null targets
+(`HOOK-REFUSE`), unchanged counters and restored result 7 after unhook, and no `HOOK-ERROR`.
+The fixture relies on the Windows executable-page check, so elsewhere it logs `HOOK-SKIP`;
+Linux still builds the hook engine and checks its exports. The command chain runs first, over
 both origins: the driver runs console legs (typed arguments, one deliberately throwing run, the
 `probe-gone` tombstone) and `execute as` actor legs, and the bot issues `command_request`
 packets for the player legs (`probe-admin` must be refused for the player and pass on the

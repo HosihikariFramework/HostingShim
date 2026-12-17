@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Hosihikari;
 using Hosihikari.Extension.Abstractions;
 using Hosihikari.Extension.Command;
 using Hosihikari.Extension.Event;
+using Hosihikari.Extension.Hook;
 using Hosihikari.Extension.UI;
 
 [assembly: EntryPoint<DeliveryProbe.DeliveryProbePlugin>]
@@ -37,15 +39,112 @@ public sealed class DeliveryProbePlugin : IPlugin
     private static IPluginContext? _context;
     private static int _readyWritten;
     private static int _commandsWritten;
+    private static int _hookWritten;
 
     private static ICommandRegistration? _probeCmd;
     private static ICommandRegistration? _probeAdmin;
     private static ICommandRegistration? _probeFlagged;
     private static ICommandRegistration? _probeGone;
+    private static ICommandRegistration? _probeHook;
+    private static ICommandRegistration? _probeHookStats;
+    private static ICommandRegistration? _probeHookStop;
+
+    private static readonly ProbeHookFunction HookHighThunk = HookHigh;
+    private static readonly ProbeHookFunction HookLowThunk = HookLow;
+    private static IHook? _highHook;
+    private static IHook? _lowHook;
+    private static ProbeHookFunction? _probeTarget;
+    private static ProbeHookFunction? _highOriginal;
+    private static ProbeHookFunction? _lowOriginal;
+    private static nint _probeTargetMemory;
+    private static int _highCalls;
+    private static int _lowCalls;
+    private static string _hookOrder = "";
+
+    private static void NoteHookOrder(string name)
+    {
+        _hookOrder = _hookOrder.Length == 0 ? name : _hookOrder + "," + name;
+    }
+
+    private static void HookGuarded(string kind, Action body)
+    {
+        try
+        {
+            body();
+        }
+        catch (Exception exception)
+        {
+            L($"HOOK-ERROR={exception.GetType().Name} kind=[{kind}] detail=[{exception.Message}]");
+        }
+    }
+
+    private static void EnsureHookTarget()
+    {
+        if (_probeTargetMemory != 0)
+        {
+            return;
+        }
+
+        const uint memCommitReserve = 0x3000;
+        const uint pageExecuteReadWrite = 0x40;
+        var memory = VirtualAlloc(0, 64, memCommitReserve, pageExecuteReadWrite);
+        if (memory == 0)
+        {
+            throw new InvalidOperationException(
+                "VirtualAlloc failed: " + Marshal.GetLastWin32Error()
+            );
+        }
+
+        // mov eax, 7; 7x nop (prologue scope 12 bytes); ret
+        var code = new byte[64];
+        code[0] = 0xB8;
+        code[1] = 0x07;
+        for (var i = 5; i < 12; i++)
+        {
+            code[i] = 0x90;
+        }
+
+        code[12] = 0xC3;
+        Marshal.Copy(code, 0, memory, code.Length);
+        _probeTargetMemory = memory;
+        _probeTarget = Marshal.GetDelegateForFunctionPointer<ProbeHookFunction>(memory);
+    }
+
+    private static int HookHigh()
+    {
+        Interlocked.Increment(ref _highCalls);
+        NoteHookOrder("high");
+        var original = _highOriginal;
+        return original is null ? 0 : original() * 10;
+    }
+
+    private static int HookLow()
+    {
+        Interlocked.Increment(ref _lowCalls);
+        NoteHookOrder("low");
+        var original = _lowOriginal;
+        return original is null ? 0 : original() + 5;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern nint VirtualAlloc(
+        nint address,
+        nuint size,
+        uint allocationType,
+        uint protect
+    );
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool VirtualFree(nint address, nuint size, uint freeType);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int ProbeHookFunction();
 
     private IDisposable? _dropped;
     private IDisposable? _readyPoll;
     private IDisposable? _commandPoll;
+    private IDisposable? _hookPoll;
 
     private static void L(string line)
     {
@@ -135,6 +234,10 @@ public sealed class DeliveryProbePlugin : IPlugin
             TimeSpan.FromMilliseconds(200),
             CheckCommandsReady
         );
+        _hookPoll = _context.Scheduler.SchedulePeriodic(
+            TimeSpan.FromMilliseconds(200),
+            CheckHookReady
+        );
         L("ENABLED");
         return ValueTask.FromResult(PluginHookResult.Allow());
     }
@@ -156,6 +259,26 @@ public sealed class DeliveryProbePlugin : IPlugin
             L("EVENTS-READY");
             _readyPoll?.Dispose();
             _readyPoll = null;
+        });
+    }
+
+    private void CheckHookReady()
+    {
+        HookGuarded("hook-ready", () =>
+        {
+            if (!HookExtension.IsAvailable)
+            {
+                return;
+            }
+
+            if (Interlocked.Exchange(ref _hookWritten, 1) != 0)
+            {
+                return;
+            }
+
+            L("HOOK-READY");
+            _hookPoll?.Dispose();
+            _hookPoll = null;
         });
     }
 
@@ -208,6 +331,36 @@ public sealed class DeliveryProbePlugin : IPlugin
             // 立即释放：之后再调用必须走墓碑，处理器一次都不许跑。
             _probeGone.Dispose();
             _probeGone = null;
+            _probeHook = CommandExtension.Register(
+                new CommandDefinition(
+                    "probe-hook",
+                    "installs probe detours",
+                    CommandPermission.Any,
+                    null,
+                    CommandFlag.NotCheat | CommandFlag.ExecuteDisallowed
+                ),
+                OnProbeHook
+            );
+            _probeHookStats = CommandExtension.Register(
+                new CommandDefinition(
+                    "probe-hook-stats",
+                    "reports hook probe counters",
+                    CommandPermission.Any,
+                    null,
+                    CommandFlag.NotCheat | CommandFlag.ExecuteDisallowed
+                ),
+                OnProbeHookStats
+            );
+            _probeHookStop = CommandExtension.Register(
+                new CommandDefinition(
+                    "probe-hook-stop",
+                    "removes probe hooks",
+                    CommandPermission.Any,
+                    null,
+                    CommandFlag.NotCheat | CommandFlag.ExecuteDisallowed
+                ),
+                OnProbeHookStop
+            );
 
             Interlocked.Exchange(ref _commandsWritten, 1);
             L("COMMANDS-READY");
@@ -261,6 +414,175 @@ public sealed class DeliveryProbePlugin : IPlugin
     {
         L("GONE");
         context.Reply("GONE-OK");
+    }
+
+    private static void OnProbeHook(CommandContext context)
+    {
+        HookGuarded("probe-hook", () =>
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                L("HOOK-SKIP reason=[non-windows]");
+                return;
+            }
+
+            if (_highHook is not null || _lowHook is not null)
+            {
+                L("HOOK-BUSY");
+                return;
+            }
+
+            EnsureHookTarget();
+            _highCalls = 0;
+            _lowCalls = 0;
+            _hookOrder = "";
+
+            var detour = Marshal.GetFunctionPointerForDelegate(HookHighThunk);
+            var data = Marshal.AllocHGlobal(16);
+            var refusedData = false;
+            var refusedNull = false;
+            try
+            {
+                try
+                {
+                    HookExtension.Attach(
+                        data,
+                        detour,
+                        HookPriority.High,
+                        suspendThreads: false
+                    );
+                }
+                catch (InvalidOperationException)
+                {
+                    refusedData = true;
+                }
+
+                try
+                {
+                    HookExtension.Attach(
+                        0,
+                        detour,
+                        HookPriority.High,
+                        suspendThreads: false
+                    );
+                }
+                catch (ArgumentOutOfRangeException)
+                {
+                    refusedNull = true;
+                }
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(data);
+            }
+
+            L($"HOOK-REFUSE data=[{refusedData}] null=[{refusedNull}]");
+
+            IHook? high = null;
+            IHook? low = null;
+            try
+            {
+                var target = _probeTargetMemory;
+                high = HookExtension.Attach(
+                    target,
+                    detour,
+                    HookPriority.High,
+                    suspendThreads: true
+                );
+                _highOriginal = Marshal.GetDelegateForFunctionPointer<ProbeHookFunction>(
+                    high.Original
+                );
+                low = HookExtension.Attach(
+                    target,
+                    Marshal.GetFunctionPointerForDelegate(HookLowThunk),
+                    HookPriority.Low,
+                    suspendThreads: false
+                );
+                _lowOriginal = Marshal.GetDelegateForFunctionPointer<ProbeHookFunction>(
+                    low.Original
+                );
+                _highHook = high;
+                _lowHook = low;
+                L(
+                    $"HOOK-INSTALLED high=[{high.IsInstalled}] low=[{low.IsInstalled}] originalsDistinct=[{high.Original != low.Original}]"
+                );
+                var result = _probeTarget!();
+                L($"HOOK-ORDER [{_hookOrder}]");
+                L(
+                    $"HOOK-RESULT value=[{result}] high=[{_highCalls}] low=[{_lowCalls}]"
+                );
+                L($"HOOK-CALLS high=[{_highCalls}] low=[{_lowCalls}]");
+            }
+            catch
+            {
+                low?.Dispose();
+                high?.Dispose();
+                _highHook = null;
+                _lowHook = null;
+                _highOriginal = null;
+                _lowOriginal = null;
+                throw;
+            }
+        });
+    }
+
+    private static void OnProbeHookStats(CommandContext context)
+    {
+        HookGuarded("probe-hook-stats", () =>
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                L("HOOK-SKIP reason=[non-windows]");
+                return;
+            }
+
+            L(
+                $"HOOK-STATS available=[{HookExtension.IsAvailable}] high=[{_highCalls}] low=[{_lowCalls}] highInstalled=[{_highHook?.IsInstalled ?? false}] lowInstalled=[{_lowHook?.IsInstalled ?? false}]"
+            );
+        });
+    }
+
+    private static void OnProbeHookStop(CommandContext context)
+    {
+        HookGuarded("probe-hook-stop", () =>
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                L("HOOK-SKIP reason=[non-windows]");
+                return;
+            }
+
+            StopHookProbe();
+            L("HOOK-STOPPED");
+        });
+    }
+
+    private static void StopHookProbe()
+    {
+        var high = _highHook;
+        var low = _lowHook;
+        _highHook = null;
+        _lowHook = null;
+        var callsBeforeHigh = _highCalls;
+        var callsBeforeLow = _lowCalls;
+        high?.Dispose();
+        low?.Dispose();
+        _highOriginal = null;
+        _lowOriginal = null;
+        if (_probeTarget is not null)
+        {
+            var result = _probeTarget();
+            L(
+                $"HOOK-RESTORE value=[{result}] high=[{_highCalls}] low=[{_lowCalls}] unchanged=[{_highCalls == callsBeforeHigh && _lowCalls == callsBeforeLow}]"
+            );
+        }
+
+        if (_probeTargetMemory != 0)
+        {
+            VirtualFree(_probeTargetMemory, 0, 0x8000);
+            _probeTargetMemory = 0;
+            _probeTarget = null;
+        }
     }
 
     private static void OnChat(PlayerChatEvent e)
@@ -419,7 +741,20 @@ public sealed class DeliveryProbePlugin : IPlugin
         _readyPoll = null;
         _commandPoll?.Dispose();
         _commandPoll = null;
-        foreach (var registration in new[] { _probeCmd, _probeAdmin, _probeFlagged, _probeGone })
+        _hookPoll?.Dispose();
+        _hookPoll = null;
+        foreach (
+            var registration in new[]
+            {
+                _probeCmd,
+                _probeAdmin,
+                _probeFlagged,
+                _probeGone,
+                _probeHook,
+                _probeHookStats,
+                _probeHookStop,
+            }
+        )
         {
             registration?.Dispose();
         }
@@ -428,6 +763,10 @@ public sealed class DeliveryProbePlugin : IPlugin
         _probeAdmin = null;
         _probeFlagged = null;
         _probeGone = null;
+        _probeHook = null;
+        _probeHookStats = null;
+        _probeHookStop = null;
+        StopHookProbe();
         lock (Timers)
         {
             foreach (var timer in Timers)
