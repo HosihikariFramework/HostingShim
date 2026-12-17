@@ -390,7 +390,8 @@ $checks = @(
     @{ Name = 'no form step timed out'; Ok = ($botText -notmatch 'NO_.*_REQUEST') },
     @{ Name = 'the client answered every form'; Ok = ($botText -match '(?m)^FORMS_DONE') },
     @{ Name = 'server stop requested'; Ok = ($logText -match 'Server stop requested|Stopping server') },
-    @{ Name = 'server stopped cleanly'; Ok = (-not $timedOut -and ($serverExit -eq 0 -or $logText -match 'Quit correctly')) }
+    @{ Name = 'server stopped cleanly'; Ok = (-not $timedOut -and ($serverExit -eq 0 -or $logText -match 'Quit correctly')) },
+    @{ Name = 'the shutdown reclaimed every plugin'; Ok = ($logText -notmatch 'reclamation verification|\u56de\u6536\u9a8c\u8bc1') }
 )
 $failed = $false
 foreach ($check in $checks) {
