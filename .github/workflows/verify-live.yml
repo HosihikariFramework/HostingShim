@@ -403,6 +403,17 @@ jobs:
             -OutFile "$env:RUNNER_TEMP\bds.zip"
           Expand-Archive -Path "$env:RUNNER_TEMP\bds.zip" -DestinationPath $server -Force
           'eula=true' | Set-Content -Path (Join-Path $server 'eula.txt') -Encoding ASCII
+          # 冒烟的 bot 腿以离线身份进服：解压出来的 server.properties 两项默认是 true。
+          $propsPath = Join-Path $server 'server.properties'
+          $props = if (Test-Path $propsPath) { Get-Content -Raw $propsPath } else { '' }
+          foreach ($key in 'online-mode', 'allow-list') {
+            if ($props -match "(?m)^$key=") {
+              $props = $props -replace "(?m)^$key=.*$", "$key=false"
+            } else {
+              $props += "`n$key=false`n"
+            }
+          }
+          Set-Content -Path $propsPath -Value $props -Encoding ASCII
           "SERVER=$server" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: 安装载体
@@ -477,10 +488,29 @@ jobs:
             Copy-Item "Shim/carriers/selfhosted-fixtures/$fixture/hosihikari.json" $target
           }
 
-      - name: 冒烟
+      # 冒烟的 bot 腿要 bedrock-protocol；仓库变量可给出预装路径，缺省就在 runner 上装一份。
+      - name: 安装 bot 模块
         shell: pwsh
         env:
-          HOSIHIKARI_BOT_MODULES: ${{ vars.HOSIHIKARI_BOT_MODULES }}
+          BOT_MODULES_VAR: ${{ vars.HOSIHIKARI_BOT_MODULES }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $modules = $env:BOT_MODULES_VAR
+          if ([string]::IsNullOrWhiteSpace($modules)) {
+            $dir = Join-Path $env:RUNNER_TEMP 'botdeps'
+            New-Item -ItemType Directory -Force $dir | Out-Null
+            Push-Location $dir
+            try {
+              npm init -y | Out-Null
+              npm install 'bedrock-protocol@3.61.0' --no-audit --no-fund
+              if ($LASTEXITCODE -ne 0) { throw 'installing bedrock-protocol failed' }
+            } finally { Pop-Location }
+            $modules = Join-Path $dir 'node_modules'
+          }
+          "HOSIHIKARI_BOT_MODULES=$modules" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: 冒烟
+        shell: pwsh
         run: |
           if ([string]::IsNullOrWhiteSpace($env:HOSIHIKARI_BOT_MODULES)) {
             throw 'HOSIHIKARI_BOT_MODULES must be configured for the self-hosted Windows smoke'
