@@ -142,6 +142,9 @@ the variable so the leg cannot silently disappear.
   carrier calls it today — it is the one whose enable order puts children first — but the version
   check is shared, so every carrier moves with it. Apply carrier-specific changes to every
   affected carrier.
+- The managed core's file names, entry type, plugin entry table and the two callback blocks
+  (`LogSink`, `RemovalSink`) live only in `common/dotnet.h`; carrier shims use them instead of
+  declaring their own copies.
 - The LeviLamina carrier loads operator messages from `plugins/hosihikari/lang/*.json` through
   `ll::i18n`; `deploy.bat` and the release archive must carry all six catalogs.
 - Do not commit build trees, downloaded SDKs, or server roots.

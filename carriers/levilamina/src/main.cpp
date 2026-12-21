@@ -121,22 +121,20 @@ bool ShimMod::load()
     // `plugins/hosihikari`：优先用与模组同目录的核心，找不到就回退到那里。
     const auto dir     = self->getModDir();
     auto       coreDir = dir;
-    if (!std::filesystem::exists(coreDir / L"Hosihikari.PluginManager.dll"))
+    if (!std::filesystem::exists(coreDir / kManagedAssemblyFileName))
     {
         const auto shared = std::filesystem::absolute(dir.parent_path().parent_path() / L"plugins" / L"hosihikari");
-        if (std::filesystem::exists(shared / L"Hosihikari.PluginManager.dll"))
+        if (std::filesystem::exists(shared / kManagedAssemblyFileName))
         {
             coreDir = shared;
         }
     }
-    const auto assembly = coreDir / L"Hosihikari.PluginManager.dll";
-    // 三个入口都住在同一个类型上，取法也一样。
-    constexpr auto entryType = L"Hosihikari.NativeHostingEntry, Hosihikari.PluginManager";
+    const auto assembly = coreDir / kManagedAssemblyFileName;
 
     logger.info("Hosihikari: hosting the CLR in the BDS process"_tr());
     component_entry_point_fn start = nullptr;
-    const int code = hosihikari::shim::StartRuntime((coreDir / L"Hosihikari.PluginManager.runtimeconfig.json").c_str(),
-                                                    assembly.c_str(), entryType,
+    const int code = hosihikari::shim::StartRuntime((coreDir / kManagedRuntimeConfigFileName).c_str(), assembly.c_str(),
+                                                    kManagedEntryType,
                                                     // 父级态入口：插件由 LeviLamina 按 type 路由过来，我们不扫
                                                     // plugins/（ADR-0003）。
                                                     L"StartUnderParent", &start);
@@ -147,7 +145,7 @@ bool ShimMod::load()
     }
 
     const auto fetch = [&](const wchar_t* method, component_entry_point_fn* slot) {
-        return hosihikari::shim::GetManagedEntry(assembly.c_str(), entryType, method, slot);
+        return hosihikari::shim::GetManagedEntry(assembly.c_str(), kManagedEntryType, method, slot);
     };
 
     // 所有入口在交出日志出口、启动托管核心之前取齐。缺一个就返回，父级销毁失效 mod
@@ -163,12 +161,6 @@ bool ShimMod::load()
         logger.error("Hosihikari: could not get the managed core entry points"_tr());
         return false;
     }
-
-    struct LogSink
-    {
-        void (*callback)(void*, int, const char*);
-        void* user;
-    };
 
     const auto clearLogSink = [&] {
         LogSink empty{nullptr, nullptr};
@@ -206,12 +198,6 @@ bool ShimMod::load()
 
     // 故障卸载成功后托管侧回叫这里，把父级账上的那一条摘掉（ADR-0030）。
     // 这个出口缺失不致命：日志仍能工作，只是故障卸载不会摘父级账。
-    struct RemovalSink
-    {
-        void (*callback)(void*, const char*);
-        void* user;
-    };
-
     RemovalSink removal{&removalBridge, manager.get()};
     if (setRemovalSink(reinterpret_cast<char*>(&removal), sizeof(removal)) != 0)
     {

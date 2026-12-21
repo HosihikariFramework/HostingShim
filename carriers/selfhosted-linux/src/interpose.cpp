@@ -37,8 +37,8 @@ void StartSelfHosted()
         }
 
         const auto directory     = std::filesystem::absolute(info.dli_fname).parent_path();
-        const auto runtimeConfig = directory / "Hosihikari.PluginManager.runtimeconfig.json";
-        const auto component     = directory / "Hosihikari.PluginManager.dll";
+        const auto runtimeConfig = directory / hosihikari::shim::kManagedRuntimeConfigFileName;
+        const auto component     = directory / hosihikari::shim::kManagedAssemblyFileName;
         if (!std::filesystem::exists(runtimeConfig) || !std::filesystem::exists(component))
         {
             std::fprintf(stderr, "[hosihikari] 核心文件不在 %s（需要 runtimeconfig.json 与 dll）\n",
@@ -47,9 +47,8 @@ void StartSelfHosted()
         }
 
         component_entry_point_fn start = nullptr;
-        const int                code =
-            hosihikari::shim::StartRuntime(runtimeConfig.c_str(), component.c_str(),
-                                           "Hosihikari.NativeHostingEntry, Hosihikari.PluginManager", "Start", &start);
+        const int code = hosihikari::shim::StartRuntime(runtimeConfig.c_str(), component.c_str(),
+                                                        hosihikari::shim::kManagedEntryType, "Start", &start);
         if (code != 0 || start == nullptr)
         {
             std::fprintf(stderr, "[hosihikari] 启动序列失败：0x%08X\n", static_cast<unsigned>(code));

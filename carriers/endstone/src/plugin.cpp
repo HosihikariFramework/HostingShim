@@ -69,9 +69,6 @@ void removalBridge(void* /*user*/, const char* nameUtf8)
                       nameUtf8 == nullptr ? "（未知）" : nameUtf8);
 }
 
-/// 三个入口都住在同一个类型上，取法也一样。
-constexpr auto kEntryType = CHARTEXT("Hosihikari.NativeHostingEntry, Hosihikari.PluginManager");
-
 } // namespace
 
 void HosihikariPlugin::onLoad()
@@ -79,8 +76,8 @@ void HosihikariPlugin::onLoad()
     // 托管核心与 nethost.dll 都住在数据目录里（`plugins/hosihikari/`）——
     // 数据目录由父级按"插件名"给，不用自己去猜模块路径。
     const auto dataDirectory = getDataFolder();
-    const auto component     = dataDirectory / CHARTEXT("Hosihikari.PluginManager.dll");
-    const auto runtimeConfig = dataDirectory / CHARTEXT("Hosihikari.PluginManager.runtimeconfig.json");
+    const auto component     = dataDirectory / kManagedAssemblyFileName;
+    const auto runtimeConfig = dataDirectory / kManagedRuntimeConfigFileName;
 
     {
         const std::unique_lock lock(g_loggerMutex);
@@ -89,7 +86,7 @@ void HosihikariPlugin::onLoad()
 
     getLogger().info("正在把 CLR 托管进 BDS 进程");
     component_entry_point_fn start = nullptr;
-    if (const auto code = hosihikari::shim::StartRuntime(runtimeConfig.c_str(), component.c_str(), kEntryType,
+    if (const auto code = hosihikari::shim::StartRuntime(runtimeConfig.c_str(), component.c_str(), kManagedEntryType,
                                                          // 父级态入口：插件集归 Endstone，我们不扫目录（ADR-0003）。
                                                          CHARTEXT("StartUnderParent"), &start);
         code != 0 || start == nullptr)
@@ -99,19 +96,13 @@ void HosihikariPlugin::onLoad()
     }
 
     const auto fetch = [&](const char_t* method, component_entry_point_fn* slot) {
-        return hosihikari::shim::GetManagedEntry(component.c_str(), kEntryType, method, slot);
+        return hosihikari::shim::GetManagedEntry(component.c_str(), kManagedEntryType, method, slot);
     };
 
     // 日志出口要在托管入口跑之前交过去。
     component_entry_point_fn setLogSink = nullptr;
     if (fetch(CHARTEXT("SetLogSink"), &setLogSink) == 0 && setLogSink != nullptr)
     {
-        struct LogSink
-        {
-            void (*callback)(void*, int, const char*);
-            void* user;
-        };
-
         LogSink sink{&logBridge, nullptr};
         setLogSink(reinterpret_cast<char*>(&sink), sizeof(sink));
     }
@@ -147,12 +138,6 @@ void HosihikariPlugin::onLoad()
     component_entry_point_fn setRemovalSink = nullptr;
     if (fetch(CHARTEXT("SetRemovalSink"), &setRemovalSink) == 0 && setRemovalSink != nullptr)
     {
-        struct RemovalSink
-        {
-            void (*callback)(void*, const char*);
-            void* user;
-        };
-
         RemovalSink sink{&removalBridge, nullptr};
         setRemovalSink(reinterpret_cast<char*>(&sink), sizeof(sink));
     }
@@ -177,9 +162,10 @@ void HosihikariPlugin::onEnable()
     // 注册类调用从这一刻起被接受。能力层的等待闸门靠这个信号放开，不必再等下一 tick。
     // 反过来也成立：不发信号的话，闸门只能靠 50 毫秒轮询，而轮询会先于这里抢到认领位、
     // 再因为 init 窗口里 isPrimaryThread() 答假而把执行丢进调度器，最终落到子插件之后。
-    const auto               component = getDataFolder() / CHARTEXT("Hosihikari.PluginManager.dll");
+    const auto               component = getDataFolder() / kManagedAssemblyFileName;
     component_entry_point_fn enabled   = nullptr;
-    if (hosihikari::shim::GetManagedEntry(component.c_str(), kEntryType, CHARTEXT("CarrierEnabled"), &enabled) == 0 &&
+    if (hosihikari::shim::GetManagedEntry(component.c_str(), kManagedEntryType, CHARTEXT("CarrierEnabled"), &enabled) ==
+            0 &&
         enabled != nullptr)
     {
         if (enabled(nullptr, 0) != 0)
@@ -196,9 +182,10 @@ void HosihikariPlugin::onDisable()
 {
     // reload 会走这里。先把子插件收回；核心与 Loader 槽位保留，
     // 下一次 onLoad 复用它们、只让新 loader 重新交付子插件。正常关服也走同一条收尾路径。
-    const auto               component = getDataFolder() / CHARTEXT("Hosihikari.PluginManager.dll");
+    const auto               component = getDataFolder() / kManagedAssemblyFileName;
     component_entry_point_fn stop      = nullptr;
-    if (hosihikari::shim::GetManagedEntry(component.c_str(), kEntryType, CHARTEXT("StopUnderParent"), &stop) == 0 &&
+    if (hosihikari::shim::GetManagedEntry(component.c_str(), kManagedEntryType, CHARTEXT("StopUnderParent"), &stop) ==
+            0 &&
         stop != nullptr)
     {
         if (stop(nullptr, 0) != 0)
