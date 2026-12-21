@@ -296,6 +296,8 @@ if ($text -notmatch 'Starting Server') { Fail 'server did not start' }
 if ($text -match ('\[hosihikari\] ' + $failedZh)) { Fail 'the launcher or shim reported a failure' }
 if ($text -match 'Unhandled exception') { Fail 'the server died' }
 if ($text -notmatch 'Quit correctly') { Fail 'server did not stop cleanly' }
+$stoppedZh = -join ([char]0x8F7D, [char]0x4F53, [char]0x7EC4, [char]0x4EF6, [char]0x5DF2, [char]0x505C, [char]0x6B62)
+if ($text -notmatch ('Carrier components stopped|' + $stoppedZh)) { Fail 'carrier components were not stopped on exit' }
 
 if ($text -notmatch '(?m)^(?:\[\d{4}-\d\d-\d\d [\d:]+ (?:INFO|WARN|ERROR)\] )?alpha 1\.0\.0 Loaded enabled plugin') { Fail 'list did not show alpha enabled' }
 if ($text -notmatch '(?m)^(?:\[\d{4}-\d\d-\d\d [\d:]+ (?:INFO|WARN|ERROR)\] )?beta 1\.0\.0 Loaded enabled plugin') { Fail 'list did not show beta enabled' }

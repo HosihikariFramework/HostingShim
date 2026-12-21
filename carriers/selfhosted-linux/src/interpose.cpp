@@ -24,6 +24,51 @@ namespace
 using MainFunction  = int (*)(int, char**, char**);
 using LibcStartMain = int (*)(MainFunction, int, char**, void (*)(void), void (*)(void), void (*)(void), void*);
 
+// 自持态退出时调用的托管 Stop 入口（契约 4，FX-0069）。
+component_entry_point_fn g_stop    = nullptr;
+MainFunction             g_main    = nullptr;
+bool                     g_stopped = false;
+
+void StopSelfHosted()
+{
+    // main 返回与 atexit 路径可能先后到达，只跑一次。
+    if (g_stopped)
+    {
+        return;
+    }
+    g_stopped = true;
+    if (g_stop == nullptr)
+    {
+        return;
+    }
+
+    try
+    {
+        const int managed = g_stop(nullptr, 0);
+        if (managed != 0)
+        {
+            std::fprintf(stderr, "[hosihikari] 退出入口返回 %d\n", managed);
+        }
+    }
+    catch (const std::exception& error)
+    {
+        std::fprintf(stderr, "[hosihikari] 自持态停止抛出：%s\n", error.what());
+    }
+    catch (...)
+    {
+        std::fprintf(stderr, "[hosihikari] 自持态停止抛出未知异常\n");
+    }
+}
+
+int WrappedMain(int argc, char** argv, char** envp)
+{
+    // main 里直接 exit() 时走 atexit；正常返回时紧随 main 之后停止。
+    (void)std::atexit(StopSelfHosted);
+    const int code = g_main(argc, argv, envp);
+    StopSelfHosted();
+    return code;
+}
+
 /// 自持态的托管入口在核心目录里；目录由本模块的装载路径推出来。
 void StartSelfHosted()
 {
@@ -54,6 +99,15 @@ void StartSelfHosted()
             std::fprintf(stderr, "[hosihikari] 启动序列失败：0x%08X\n", static_cast<unsigned>(code));
             return;
         }
+
+        component_entry_point_fn stop = nullptr;
+        const int                stopCode =
+            hosihikari::shim::GetManagedEntry(component.c_str(), hosihikari::shim::kManagedEntryType, "Stop", &stop);
+        if (stopCode != 0 || stop == nullptr)
+        {
+            std::fprintf(stderr, "[hosihikari] 取不到退出入口：0x%08X\n", static_cast<unsigned>(stopCode));
+        }
+        g_stop = stop;
 
         const auto        directoryUtf8 = directory.u8string();
         const std::string carrierDirectory{directoryUtf8.begin(), directoryUtf8.end()};
@@ -103,6 +157,7 @@ extern "C" int __libc_start_main(MainFunction main,
         StartSelfHosted();
     }
 
+    g_main = main;
     // rtld_fini 必须原样透传：传 NULL 会静默关掉整个进程的析构函数（ADR-0005）。
-    return real(main, argc, argv, init, fini, rtld_fini, stack_end);
+    return real(&WrappedMain, argc, argv, init, fini, rtld_fini, stack_end);
 }
