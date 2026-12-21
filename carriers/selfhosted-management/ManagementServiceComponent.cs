@@ -59,7 +59,8 @@ public sealed class ManagementServiceComponent : ICarrierComponent
                         new CommandArgument("verb", CommandArgumentKind.String),
                         new CommandArgument("name", CommandArgumentKind.String, Required: false),
                     ],
-                    CommandFlag.NotCheat
+                    // 载体不支持这个标志时不带，支持面以契约为准。
+                    service.SupportedFlags & CommandFlag.NotCheat
                 ),
                 command => PluginCommandDispatch.Run(manager, command)
             );
