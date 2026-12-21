@@ -80,9 +80,10 @@ SHIM_EXPORT int HosihikariShimStart(const char* managedDirectory)
         directory.push_back('/');
     }
 
-    const std::wstring configPath   = Widen((directory + "Hosihikari.PluginManager.runtimeconfig.json").c_str());
-    const std::wstring assemblyPath = Widen((directory + "Hosihikari.PluginManager.dll").c_str());
-    const std::wstring typeName     = Widen("Hosihikari.NativeHostingEntry, Hosihikari.PluginManager");
+    const auto         base         = Widen(directory.c_str());
+    const std::wstring configPath   = base + hosihikari::shim::kManagedRuntimeConfigFileName;
+    const std::wstring assemblyPath = base + hosihikari::shim::kManagedAssemblyFileName;
+    const std::wstring typeName     = hosihikari::shim::kManagedEntryType;
     const std::wstring methodName   = Widen("Start");
     Trace("02 路径已备好");
 

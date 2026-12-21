@@ -10,6 +10,8 @@
 // 两侧都是"最小的那一层"：原生侧只做定位、初始化、取入口；
 // 其余一切（发现、依赖、隔离、生命周期）都在托管侧。
 
+#include <string>
+
 #include "coreclr_delegates.h" // 来自随版本拉取的 runtime pack，由构建把它的 native 目录加进包含路径
 
 // char_t 在 Windows 是 wchar_t、Linux 是 char（ADR-0005 列的跨平台差异之一）。
@@ -57,6 +59,40 @@ inline int InvokeStart(component_entry_point_fn entry, const char* carrierDirect
 {
     StartArgs args{carrierDirectory, host};
     return entry(&args, static_cast<int>(sizeof(args)));
+}
+
+/// 核心的落盘文件名与入口类型：每个载体的垫片都按这几个名字找核心，不各写一份。
+inline constexpr char_t kManagedAssemblyFileName[]      = CHARTEXT("Hosihikari.PluginManager.dll");
+inline constexpr char_t kManagedRuntimeConfigFileName[] = CHARTEXT("Hosihikari.PluginManager.runtimeconfig.json");
+inline constexpr char_t kManagedEntryType[] = CHARTEXT("Hosihikari.NativeHostingEntry, Hosihikari.PluginManager");
+
+/// 父级交付给托管侧的子插件入口（FX-0003）：四个动作共用同一种入口形状。
+struct ManagedPluginEntries
+{
+    component_entry_point_fn load;
+    component_entry_point_fn unload;
+    component_entry_point_fn enable;
+    component_entry_point_fn disable;
+};
+
+/// 日志出口（FX-0007）的参数块：`{ 回调, user }`。两侧布局必须一致。
+struct LogSink
+{
+    void (*callback)(void*, int, const char*);
+    void* user;
+};
+
+/// 故障卸载后通知载体摘账（FX-0030）的参数块：`{ 回调, user }`。两侧布局必须一致。
+struct RemovalSink
+{
+    void (*callback)(void*, const char*);
+    void* user;
+};
+
+/// 调一个接收 UTF-8 字符串的托管入口：越过这条缝的字符串一律 UTF-8、以 null 结尾（ADR-0005）。
+inline int DeliverText(component_entry_point_fn entry, const std::string& text)
+{
+    return entry(const_cast<char*>(text.c_str()), static_cast<int>(text.size() + 1));
 }
 
 /// 把启动序列一次走完。任一步失败即返回它的错误码，不继续。

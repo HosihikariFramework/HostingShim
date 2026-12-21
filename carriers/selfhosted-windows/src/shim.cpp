@@ -79,8 +79,8 @@ extern "C" __declspec(dllexport) int HosihikariShimStart(const char* managedDire
         directory.push_back(L'\\');
     }
 
-    const std::wstring configPath   = directory + L"Hosihikari.PluginManager.runtimeconfig.json";
-    const std::wstring assemblyPath = directory + L"Hosihikari.PluginManager.dll";
+    const std::wstring configPath   = directory + hosihikari::shim::kManagedRuntimeConfigFileName;
+    const std::wstring assemblyPath = directory + hosihikari::shim::kManagedAssemblyFileName;
     if (::GetFileAttributesW(configPath.c_str()) == INVALID_FILE_ATTRIBUTES ||
         ::GetFileAttributesW(assemblyPath.c_str()) == INVALID_FILE_ATTRIBUTES)
     {
@@ -89,9 +89,8 @@ extern "C" __declspec(dllexport) int HosihikariShimStart(const char* managedDire
     }
 
     component_entry_point_fn entry = nullptr;
-    const int                code =
-        hosihikari::shim::StartRuntime(configPath.c_str(), assemblyPath.c_str(),
-                                       L"Hosihikari.NativeHostingEntry, Hosihikari.PluginManager", L"Start", &entry);
+    const int code = hosihikari::shim::StartRuntime(configPath.c_str(), assemblyPath.c_str(),
+                                                    hosihikari::shim::kManagedEntryType, L"Start", &entry);
     if (code != 0 || entry == nullptr)
     {
         Fail("启动序列失败", code);
