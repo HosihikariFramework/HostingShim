@@ -136,12 +136,16 @@ the variable so the leg cannot silently disappear.
   `hosihikari-server` and `plugins/hosihikari/`, and self-hosted Windows writes
   `hosihikari-server.exe` and `plugins/hosihikari/`.
 - The self-hosted Windows shim links nethost statically: the archive carries no `nethost.dll`.
-- The hosting contract version is 3: `Start`/`StartUnderParent` take
-  `{ const char* carrierDirectory; void* host; }` (FX-0065), and the entry set carries
-  `CarrierEnabled`, which a carrier calls from its own `onEnable` (FX-0067). Only the Endstone
-  carrier calls it today — it is the one whose enable order puts children first — but the version
+- The hosting contract version is 4: `Start`/`StartUnderParent` take
+  `{ const char* carrierDirectory; void* host; }` (FX-0065), the entry set carries
+  `CarrierEnabled`, which a carrier calls from its own `onEnable` (FX-0067), and `Stop`, which the
+  self-hosted shims call on normal process exit to stop carrier components and reclaim the
+  manager accessor without unloading child plugins (FX-0069). Only the Endstone carrier calls
+  `CarrierEnabled` today — it is the one whose enable order puts children first — but the version
   check is shared, so every carrier moves with it. Apply carrier-specific changes to every
-  affected carrier.
+  affected carrier. The self-hosted Windows shim registers the managed `Stop` call with the
+  host's dynamic UCRT `_crt_atexit`; the Linux interposer wraps `main` and also registers
+  `atexit` as a fallback.
 - The managed core's file names, entry type, plugin entry table and the two callback blocks
   (`LogSink`, `RemovalSink`) live only in `common/dotnet.h`; carrier shims use them instead of
   declaring their own copies.

@@ -60,6 +60,55 @@ void Fail(const char* step, int code)
     std::fprintf(stderr, "[hosihikari] %s（%d）\n", step, code);
 }
 
+// 自持态退出时调用的托管 Stop 入口（契约 4，FX-0069）。
+component_entry_point_fn g_stopEntry = nullptr;
+
+void __cdecl StopManaged()
+{
+    // main 返回与 atexit 路径可能先后到达，只跑一次。
+    component_entry_point_fn stop = g_stopEntry;
+    if (stop == nullptr)
+    {
+        return;
+    }
+    g_stopEntry = nullptr;
+
+    const int code = stop(nullptr, 0);
+    if (code != 0)
+    {
+        Fail("退出入口返回", code);
+    }
+}
+
+/// 把 StopManaged 注册进宿主进程动态 UCRT 的 atexit 表，随 main 返回触发。
+/// /MT 垫片自己的 atexit 跑在 DllMain 的 loader lock 下，停不了组件（FX-0020 / FX-0069）。
+bool RegisterStop(component_entry_point_fn stop)
+{
+    using CrtAtexit = int(__cdecl*)(void(__cdecl*)(void));
+
+    HMODULE ucrt = ::GetModuleHandleW(L"ucrtbase.dll");
+    if (ucrt == nullptr)
+    {
+        ucrt = ::LoadLibraryW(L"ucrtbase.dll");
+    }
+
+    const auto crtAtexit =
+        ucrt == nullptr ? nullptr
+                        : reinterpret_cast<CrtAtexit>(reinterpret_cast<void*>(::GetProcAddress(ucrt, "_crt_atexit")));
+    if (crtAtexit == nullptr)
+    {
+        return false;
+    }
+
+    g_stopEntry = stop;
+    if (crtAtexit(&StopManaged) == 0)
+    {
+        return true;
+    }
+    g_stopEntry = nullptr;
+    return false;
+}
+
 } // namespace
 
 /// 加载方在注入之后调用它。参数是托管核心所在目录（UTF-8，可传 nullptr 用垫片自身目录）。
@@ -95,6 +144,20 @@ extern "C" __declspec(dllexport) int HosihikariShimStart(const char* managedDire
     {
         Fail("启动序列失败", code);
         return code != 0 ? code : -3;
+    }
+
+    component_entry_point_fn stop = nullptr;
+    const int                stopCode =
+        hosihikari::shim::GetManagedEntry(assemblyPath.c_str(), hosihikari::shim::kManagedEntryType, L"Stop", &stop);
+    if (stopCode != 0 || stop == nullptr)
+    {
+        Fail("取不到退出入口", stopCode);
+        return stopCode != 0 ? stopCode : -4;
+    }
+    if (!RegisterStop(stop))
+    {
+        Fail("注册退出入口失败", 0);
+        return -5;
     }
 
     // 载体包目录按 UTF-8 交过去（契约 2 的形状是窄字符，ADR-0065）。
