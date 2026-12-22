@@ -276,7 +276,7 @@ jobs:
     permissions:
       contents: read
     env: &pins
-      CAPABILITIES_REF: 88fa06113c1bff51aa92572942ac48e3ecb65ae3
+      CAPABILITIES_REF: aefe2da45e0bfcf1c439486227652d85cd2f102b
       BINDING_BEDROCK_REF: b725e4d2d6ed3c8283fcf38e53d52168f75869cd
       BINDING_IDIOMATIC_REF: 8f213236db8a284bf98e4fb29abaf6086f88a938
       BINDING_ABI_REF: a8777c568e8ce3fa8b81d0dee34356041e05bba4
