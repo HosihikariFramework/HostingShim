@@ -587,10 +587,10 @@ jobs:
           mkdir -p "$root/out"
           (cd "$root/stage-endstone-linux" && tar -czf "$root/out/hosihikari-endstone-linux-x64.sei" plugins/hosihikari.so plugins/hosihikari/hosihikari.json plugins/libnethost.so sei.json)
 
-          tar -tzf "$root/out/hosihikari-endstone-linux-x64.sei" | grep -q 'plugins/hosihikari.so'
-          tar -tzf "$root/out/hosihikari-endstone-linux-x64.sei" | grep -q 'plugins/hosihikari/hosihikari.json'
-          tar -tzf "$root/out/hosihikari-endstone-linux-x64.sei" | grep -q 'plugins/libnethost.so'
-          tar -tzf "$root/out/hosihikari-endstone-linux-x64.sei" | grep -q 'sei.json'
+          tar -tzf "$root/out/hosihikari-endstone-linux-x64.sei" | grep -F 'plugins/hosihikari.so' >/dev/null
+          tar -tzf "$root/out/hosihikari-endstone-linux-x64.sei" | grep -F 'plugins/hosihikari/hosihikari.json' >/dev/null
+          tar -tzf "$root/out/hosihikari-endstone-linux-x64.sei" | grep -F 'plugins/libnethost.so' >/dev/null
+          tar -tzf "$root/out/hosihikari-endstone-linux-x64.sei" | grep -F 'sei.json' >/dev/null
 
           ls -l "$root/out"
 
@@ -628,10 +628,10 @@ jobs:
           mkdir -p "$root/out"
           (cd "$root/stage-selfhosted-linux" && tar -czf "$root/out/hosihikari-selfhosted-linux-x64.sei" hosihikari-server plugins/hosihikari sei.json)
 
-          tar -tzf "$root/out/hosihikari-selfhosted-linux-x64.sei" | grep -q 'hosihikari-server'
-          tar -tzf "$root/out/hosihikari-selfhosted-linux-x64.sei" | grep -q 'sei.json'
-          tar -tzf "$root/out/hosihikari-selfhosted-linux-x64.sei" | grep -q 'plugins/hosihikari/libhosihikari.so'
-          tar -tzf "$root/out/hosihikari-selfhosted-linux-x64.sei" | grep -q 'plugins/hosihikari/hosihikari.json'
+          tar -tzf "$root/out/hosihikari-selfhosted-linux-x64.sei" | grep -F 'hosihikari-server' >/dev/null
+          tar -tzf "$root/out/hosihikari-selfhosted-linux-x64.sei" | grep -F 'sei.json' >/dev/null
+          tar -tzf "$root/out/hosihikari-selfhosted-linux-x64.sei" | grep -F 'plugins/hosihikari/libhosihikari.so' >/dev/null
+          tar -tzf "$root/out/hosihikari-selfhosted-linux-x64.sei" | grep -F 'plugins/hosihikari/hosihikari.json' >/dev/null
 
           ls -l "$root/out"
 
