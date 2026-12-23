@@ -172,19 +172,19 @@ cmake --build build --config Release
 
 ## 分发
 
-打 `v*` 会构建五个原生归档并挂到同一个 GitHub Release。每个归档都在**服务端根目录**解压；托管核心来自
+打 `v*` 会构建五个 tar+gzip 原生归档（扩展名 `.sei`）并挂到同一个 GitHub Release。每个归档都在**服务端根目录**解压；托管核心来自
 [Core 的 Release](https://github.com/HosihikariFramework/PluginManager/releases)，单独下载：
 
 | 附件 | 装什么 |
 |---|---|
-| `hosihikari-selfhosted-linux-x64.zip` | 自持态 Linux：`hosihikari-server` 放服务端根，原生垫片进 `plugins/hosihikari/`；解压后 `chmod +x hosihikari-server` |
-| `hosihikari-levilamina-windows-x64.zip` | LeviLamina：原生载体进 `plugins/hosihikari/`；同时安装 LeviLamina 与 Core 归档 |
-| `hosihikari-endstone-windows-x64.zip` | Endstone Windows：`plugins/hosihikari.dll` 与根目录 `nethost.dll` |
-| `hosihikari-endstone-linux-x64.zip` | Endstone Linux：`plugins/hosihikari.so` 与 `plugins/libnethost.so` |
-| `hosihikari-selfhosted-windows-x64.zip` | 自持态 Windows：`hosihikari-server.exe` 放服务端根，原生垫片进 `plugins/hosihikari/`；用启动器启动服务端 |
+| `hosihikari-selfhosted-linux-x64.sei` | 自持态 Linux：`hosihikari-server` 放服务端根，原生垫片进 `plugins/hosihikari/`；解压后 `chmod +x hosihikari-server` |
+| `hosihikari-levilamina-windows-x64.sei` | LeviLamina：原生载体进 `plugins/hosihikari/`；同时安装 LeviLamina 与 Core 归档 |
+| `hosihikari-endstone-windows-x64.sei` | Endstone Windows：`plugins/hosihikari.dll` 与根目录 `nethost.dll` |
+| `hosihikari-endstone-linux-x64.sei` | Endstone Linux：`plugins/hosihikari.so` 与 `plugins/libnethost.so` |
+| `hosihikari-selfhosted-windows-x64.sei` | 自持态 Windows：`hosihikari-server.exe` 放服务端根，原生垫片进 `plugins/hosihikari/`；用启动器启动服务端 |
 
 每个载体还要从 [Core 的 Release](https://github.com/HosihikariFramework/PluginManager/releases)
-下载 `hosihikari-core-<版本>.zip`。把载体与核心归档解压到同一个服务端根目录；两者写
+下载 `hosihikari-core-<版本>.sei`。把载体与核心归档（`tar -xzf <归档>.sei -C <服务端根目录>`）解压到同一个服务端根目录；两者写
 `plugins/hosihikari/` 下的不同文件，按文件合并。原生垫片启动前会检查入口契约版本，所以选核心版本时
 要对齐发布说明里的兼容线。**要先有标签与对应的 release 才装得了。**
 

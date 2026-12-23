@@ -42,14 +42,14 @@ jobs:
           install="$RUNNER_TEMP/install"
           mkdir -p "$install"
           base=https://github.com/HosihikariFramework
-          curl -fsSL "$base/PluginManager/releases/download/v$CORE/hosihikari-core-$CORE.zip" -o "$RUNNER_TEMP/core.zip"
-          curl -fsSL "$base/HostingShim/releases/download/v$SHIM/hosihikari-endstone-linux-x64.zip" -o "$RUNNER_TEMP/shim.zip"
-          curl -fsSL "$base/CSharpLoader/releases/download/v$CSHARP/hosihikari-csharp-$CSHARP.zip" -o "$RUNNER_TEMP/csharp.zip"
-          curl -fsSL "$base/FSharpLoader/releases/download/v$FSHARP/hosihikari-fsharp-$FSHARP.zip" -o "$RUNNER_TEMP/fsharp.zip"
-          curl -fsSL "$base/RpcLoader/releases/download/v$RPC/hosihikari-rpc-$RPC.zip" -o "$RUNNER_TEMP/rpc.zip"
-          for zip in core shim csharp fsharp rpc; do
+          curl -fsSL "$base/PluginManager/releases/download/v$CORE/hosihikari-core-$CORE.sei" -o "$RUNNER_TEMP/core.sei"
+          curl -fsSL "$base/HostingShim/releases/download/v$SHIM/hosihikari-endstone-linux-x64.sei" -o "$RUNNER_TEMP/shim.sei"
+          curl -fsSL "$base/CSharpLoader/releases/download/v$CSHARP/hosihikari-csharp-$CSHARP.sei" -o "$RUNNER_TEMP/csharp.sei"
+          curl -fsSL "$base/FSharpLoader/releases/download/v$FSHARP/hosihikari-fsharp-$FSHARP.sei" -o "$RUNNER_TEMP/fsharp.sei"
+          curl -fsSL "$base/RpcLoader/releases/download/v$RPC/hosihikari-rpc-$RPC.sei" -o "$RUNNER_TEMP/rpc.sei"
+          for archive in core shim csharp fsharp rpc; do
             # Every archive carries a sei.json at its root; overwrite like Expand-Archive -Force.
-            unzip -qo "$RUNNER_TEMP/$zip.zip" -d "$install"
+            tar -xzf "$RUNNER_TEMP/$archive.sei" -C "$install"
           done
 
       - name: 检查落盘
@@ -87,16 +87,16 @@ jobs:
           New-Item -ItemType Directory -Force -Path $install | Out-Null
           $base = 'https://github.com/HosihikariFramework'
           $assets = [ordered]@{
-            core   = "$base/PluginManager/releases/download/v$env:CORE/hosihikari-core-$env:CORE.zip"
-            shim   = "$base/HostingShim/releases/download/v$env:SHIM/hosihikari-endstone-windows-x64.zip"
-            csharp = "$base/CSharpLoader/releases/download/v$env:CSHARP/hosihikari-csharp-$env:CSHARP.zip"
-            fsharp = "$base/FSharpLoader/releases/download/v$env:FSHARP/hosihikari-fsharp-$env:FSHARP.zip"
-            rpc    = "$base/RpcLoader/releases/download/v$env:RPC/hosihikari-rpc-$env:RPC.zip"
+            core   = "$base/PluginManager/releases/download/v$env:CORE/hosihikari-core-$env:CORE.sei"
+            shim   = "$base/HostingShim/releases/download/v$env:SHIM/hosihikari-endstone-windows-x64.sei"
+            csharp = "$base/CSharpLoader/releases/download/v$env:CSHARP/hosihikari-csharp-$env:CSHARP.sei"
+            fsharp = "$base/FSharpLoader/releases/download/v$env:FSHARP/hosihikari-fsharp-$env:FSHARP.sei"
+            rpc    = "$base/RpcLoader/releases/download/v$env:RPC/hosihikari-rpc-$env:RPC.sei"
           }
           foreach ($name in $assets.Keys) {
-            $path = Join-Path $env:RUNNER_TEMP "$name.zip"
+            $path = Join-Path $env:RUNNER_TEMP "$name.sei"
             Invoke-WebRequest -Uri $assets[$name] -OutFile $path
-            Expand-Archive -Path $path -DestinationPath $install -Force
+            tar -xzf $path -C $install
           }
 
       - name: 检查落盘

@@ -90,10 +90,10 @@ jobs:
             $core = (gh release list --repo HosihikariFramework/PluginManager --limit 50 --json tagName --jq '[.[] | select(.tagName | test("^v[0-9]"))][0].tagName') -replace '^v', ''
           }
           Set-Location $env:SERVER
-          Invoke-WebRequest -Uri "https://github.com/HosihikariFramework/HostingShim/releases/download/v$shim/hosihikari-endstone-windows-x64.zip" -OutFile "$env:RUNNER_TEMP\shim.zip"
-          Expand-Archive -Path "$env:RUNNER_TEMP\shim.zip" -DestinationPath $env:SERVER -Force
-          Invoke-WebRequest -Uri "https://github.com/HosihikariFramework/PluginManager/releases/download/v$core/hosihikari-core-$core.zip" -OutFile "$env:RUNNER_TEMP\core.zip"
-          Expand-Archive -Path "$env:RUNNER_TEMP\core.zip" -DestinationPath $env:SERVER -Force
+          Invoke-WebRequest -Uri "https://github.com/HosihikariFramework/HostingShim/releases/download/v$shim/hosihikari-endstone-windows-x64.sei" -OutFile "$env:RUNNER_TEMP\shim.sei"
+          tar -xzf "$env:RUNNER_TEMP\shim.sei" -C $env:SERVER
+          Invoke-WebRequest -Uri "https://github.com/HosihikariFramework/PluginManager/releases/download/v$core/hosihikari-core-$core.sei" -OutFile "$env:RUNNER_TEMP\core.sei"
+          tar -xzf "$env:RUNNER_TEMP\core.sei" -C $env:SERVER
           if (-not (Test-Path 'plugins/hosihikari.dll')) { throw 'the carrier dll is missing' }
           if (-not (Test-Path 'nethost.dll')) { throw 'nethost.dll is missing' }
           if (-not (Test-Path 'plugins/hosihikari/Hosihikari.PluginManager.dll')) { throw 'the core package is missing' }
@@ -160,10 +160,10 @@ jobs:
           }
           Set-Location $env:SERVER
           lip install github.com/LiteLDev/LeviLamina@26.60.14
-          Invoke-WebRequest -Uri "https://github.com/HosihikariFramework/HostingShim/releases/download/v$shim/hosihikari-levilamina-windows-x64.zip" -OutFile "$env:RUNNER_TEMP\shim.zip"
-          Expand-Archive -Path "$env:RUNNER_TEMP\shim.zip" -DestinationPath $env:SERVER -Force
-          Invoke-WebRequest -Uri "https://github.com/HosihikariFramework/PluginManager/releases/download/v$core/hosihikari-core-$core.zip" -OutFile "$env:RUNNER_TEMP\core.zip"
-          Expand-Archive -Path "$env:RUNNER_TEMP\core.zip" -DestinationPath $env:SERVER -Force
+          Invoke-WebRequest -Uri "https://github.com/HosihikariFramework/HostingShim/releases/download/v$shim/hosihikari-levilamina-windows-x64.sei" -OutFile "$env:RUNNER_TEMP\shim.sei"
+          tar -xzf "$env:RUNNER_TEMP\shim.sei" -C $env:SERVER
+          Invoke-WebRequest -Uri "https://github.com/HosihikariFramework/PluginManager/releases/download/v$core/hosihikari-core-$core.sei" -OutFile "$env:RUNNER_TEMP\core.sei"
+          tar -xzf "$env:RUNNER_TEMP\core.sei" -C $env:SERVER
           if (-not (Test-Path 'bedrock_server_mod.exe')) { throw 'LeviLamina did not produce bedrock_server_mod.exe' }
           if (-not (Test-Path 'plugins/hosihikari/Hosihikari.PluginManager.dll')) { throw 'the core package is missing' }
           if (-not (Test-Path 'mods/hosihikari/hosihikari.dll')) { throw 'the carrier dll is missing' }
@@ -270,10 +270,10 @@ jobs:
             core=${core#v}
           fi
           cd "$SERVER"
-          curl -fsSL "https://github.com/HosihikariFramework/HostingShim/releases/download/v$shim/hosihikari-endstone-linux-x64.zip" -o "$RUNNER_TEMP/shim.zip"
-          curl -fsSL "https://github.com/HosihikariFramework/PluginManager/releases/download/v$core/hosihikari-core-$core.zip" -o "$RUNNER_TEMP/core.zip"
-          unzip -qo "$RUNNER_TEMP/shim.zip" -d "$SERVER"
-          unzip -qo "$RUNNER_TEMP/core.zip" -d "$SERVER"
+          curl -fsSL "https://github.com/HosihikariFramework/HostingShim/releases/download/v$shim/hosihikari-endstone-linux-x64.sei" -o "$RUNNER_TEMP/shim.sei"
+          curl -fsSL "https://github.com/HosihikariFramework/PluginManager/releases/download/v$core/hosihikari-core-$core.sei" -o "$RUNNER_TEMP/core.sei"
+          tar -xzf "$RUNNER_TEMP/shim.sei" -C "$SERVER"
+          tar -xzf "$RUNNER_TEMP/core.sei" -C "$SERVER"
           test -f plugins/hosihikari.so
           test -f plugins/libnethost.so
           test -f plugins/hosihikari/Hosihikari.PluginManager.dll
@@ -365,10 +365,10 @@ jobs:
             core=${core#v}
           fi
           cd "$SERVER"
-          curl -fsSL "https://github.com/HosihikariFramework/HostingShim/releases/download/v$shim/hosihikari-selfhosted-linux-x64.zip" -o "$RUNNER_TEMP/shim.zip"
-          curl -fsSL "https://github.com/HosihikariFramework/PluginManager/releases/download/v$core/hosihikari-core-$core.zip" -o "$RUNNER_TEMP/core.zip"
-          unzip -qo "$RUNNER_TEMP/shim.zip" -d "$SERVER"
-          unzip -qo "$RUNNER_TEMP/core.zip" -d "$SERVER"
+          curl -fsSL "https://github.com/HosihikariFramework/HostingShim/releases/download/v$shim/hosihikari-selfhosted-linux-x64.sei" -o "$RUNNER_TEMP/shim.sei"
+          curl -fsSL "https://github.com/HosihikariFramework/PluginManager/releases/download/v$core/hosihikari-core-$core.sei" -o "$RUNNER_TEMP/core.sei"
+          tar -xzf "$RUNNER_TEMP/shim.sei" -C "$SERVER"
+          tar -xzf "$RUNNER_TEMP/core.sei" -C "$SERVER"
           chmod +x hosihikari-server
           test -f plugins/hosihikari/libhosihikari.so
           test -f plugins/hosihikari/libnethost.so
@@ -432,10 +432,10 @@ jobs:
           if (-not $core) {
             $core = (gh release list --repo HosihikariFramework/PluginManager --limit 50 --json tagName --jq '[.[] | select(.tagName | test("^v[0-9]"))][0].tagName') -replace '^v', ''
           }
-          Invoke-WebRequest -Uri "https://github.com/HosihikariFramework/HostingShim/releases/download/v$shim/hosihikari-selfhosted-windows-x64.zip" -OutFile "$env:RUNNER_TEMP\shim.zip"
-          Expand-Archive -Path "$env:RUNNER_TEMP\shim.zip" -DestinationPath $env:SERVER -Force
-          Invoke-WebRequest -Uri "https://github.com/HosihikariFramework/PluginManager/releases/download/v$core/hosihikari-core-$core.zip" -OutFile "$env:RUNNER_TEMP\core.zip"
-          Expand-Archive -Path "$env:RUNNER_TEMP\core.zip" -DestinationPath $env:SERVER -Force
+          Invoke-WebRequest -Uri "https://github.com/HosihikariFramework/HostingShim/releases/download/v$shim/hosihikari-selfhosted-windows-x64.sei" -OutFile "$env:RUNNER_TEMP\shim.sei"
+          tar -xzf "$env:RUNNER_TEMP\shim.sei" -C $env:SERVER
+          Invoke-WebRequest -Uri "https://github.com/HosihikariFramework/PluginManager/releases/download/v$core/hosihikari-core-$core.sei" -OutFile "$env:RUNNER_TEMP\core.sei"
+          tar -xzf "$env:RUNNER_TEMP\core.sei" -C $env:SERVER
           Remove-Item (Join-Path $env:SERVER 'sei.json') -ErrorAction SilentlyContinue
           foreach ($file in @('hosihikari-server.exe', 'plugins/hosihikari/hosihikari.dll', 'plugins/hosihikari/hosihikari.json', 'plugins/hosihikari/Hosihikari.PluginManager.dll')) {
             if (-not (Test-Path (Join-Path $env:SERVER $file))) { throw "missing $file" }
@@ -473,8 +473,8 @@ jobs:
           }
 
           $loader = (gh release list --repo HosihikariFramework/CSharpLoader --limit 50 --json tagName --jq '[.[] | select(.tagName | test("^v[0-9]"))][0].tagName') -replace '^v', ''
-          Invoke-WebRequest -Uri "https://github.com/HosihikariFramework/CSharpLoader/releases/download/v$loader/hosihikari-csharp-$loader.zip" -OutFile "$env:RUNNER_TEMP\loader.zip"
-          Expand-Archive -Path "$env:RUNNER_TEMP\loader.zip" -DestinationPath $server -Force
+          Invoke-WebRequest -Uri "https://github.com/HosihikariFramework/CSharpLoader/releases/download/v$loader/hosihikari-csharp-$loader.sei" -OutFile "$env:RUNNER_TEMP\loader.sei"
+          tar -xzf "$env:RUNNER_TEMP\loader.sei" -C $server
 
           foreach ($fixture in @('alpha', 'beta', 'ui-probe', 'async-hook-probe', 'event-probe')) {
             # 契约走并列检出；Alpha/Beta 不读这两个属性，多传无害。

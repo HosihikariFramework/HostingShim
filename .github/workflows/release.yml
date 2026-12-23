@@ -453,24 +453,24 @@ jobs:
           # 索引按版本级依赖与每个附件严格比对，同版不同范围会被拒。
           Write-Sei "$root\stage-selfhosted-windows" 'hosihikari-hosting-selfhosted' 'win-x64'
 
-          # tar 就是 bsdtar：-a 按扩展名压缩，-C 换目录后按名字收条目，
-          # 这样 zip 顶层不会多出一层 ./ 或目录名。
-          & tar -a -c -f "$out\hosihikari-levilamina-windows-x64.zip" `
+          # tar 就是 bsdtar：-czf 显式写 gzip，-C 换目录后按名字收条目，
+          # 这样归档顶层不会多出一层 ./ 或目录名。
+          & tar -czf "$out\hosihikari-levilamina-windows-x64.sei" `
                 -C "$root\stage-levilamina" mods sei.json
           if ($LASTEXITCODE -ne 0) { throw 'packaging the LeviLamina variant failed' }
 
           # Endstone 那份带原生插件、nethost、载体清单与投影载荷；托管核心由独立 Core 附件落盘。
-          & tar -a -c -f "$out\hosihikari-endstone-windows-x64.zip" `
+          & tar -czf "$out\hosihikari-endstone-windows-x64.sei" `
                 -C "$root\stage-endstone" plugins/hosihikari.dll plugins/hosihikari nethost.dll sei.json
           if ($LASTEXITCODE -ne 0) { throw 'packaging the Endstone variant failed' }
 
           # 自持态那份是启动器加垫片；托管核心同样由 Core 附件落盘。
-          & tar -a -c -f "$out\hosihikari-selfhosted-windows-x64.zip" `
+          & tar -czf "$out\hosihikari-selfhosted-windows-x64.sei" `
                 -C "$root\stage-selfhosted-windows" hosihikari-server.exe plugins/hosihikari sei.json
           if ($LASTEXITCODE -ne 0) { throw 'packaging the self-hosted Windows variant failed' }
 
           $expected = @{
-            'hosihikari-levilamina-windows-x64.zip' = @(
+            'hosihikari-levilamina-windows-x64.sei' = @(
               'mods/hosihikari/hosihikari.dll',
               'mods/hosihikari/hosihikari.json',
               'mods/hosihikari/manifest.json',
@@ -483,13 +483,13 @@ jobs:
               'mods/hosihikari/lang/zh.json',
               'sei.json'
             )
-            'hosihikari-endstone-windows-x64.zip' = @(
+            'hosihikari-endstone-windows-x64.sei' = @(
               'plugins/hosihikari.dll',
               'plugins/hosihikari/hosihikari.json',
               'nethost.dll',
               'sei.json'
             )
-            'hosihikari-selfhosted-windows-x64.zip' = @(
+            'hosihikari-selfhosted-windows-x64.sei' = @(
               'hosihikari-server.exe',
               'plugins/hosihikari/hosihikari.dll',
               'plugins/hosihikari/hosihikari.json',
@@ -507,9 +507,9 @@ jobs:
           # 载体清单声明了什么，包里就得有什么：清单与载荷一起发，少一个都不行。
           # 垫片不在清单里（原生 PE，没有程序集清单），单独断言。
           foreach ($variant in @(
-              @{ Manifest = "$root\Shim\carriers\endstone\hosihikari.json";  Archive = 'hosihikari-endstone-windows-x64.zip';  Prefix = 'plugins/hosihikari'; Shim = 'Hosihikari.Binding.Endstone.Shim.dll' },
-              @{ Manifest = "$root\Shim\carriers\levilamina\hosihikari.json"; Archive = 'hosihikari-levilamina-windows-x64.zip'; Prefix = 'mods/hosihikari';   Shim = 'Hosihikari.Binding.LeviLamina.Shim.dll' },
-              @{ Manifest = "$root\Shim\carriers\selfhosted-windows\hosihikari.json"; Archive = 'hosihikari-selfhosted-windows-x64.zip'; Prefix = 'plugins/hosihikari'; Shim = 'Hosihikari.Binding.Bedrock.Shim.dll' })) {
+              @{ Manifest = "$root\Shim\carriers\endstone\hosihikari.json";  Archive = 'hosihikari-endstone-windows-x64.sei';  Prefix = 'plugins/hosihikari'; Shim = 'Hosihikari.Binding.Endstone.Shim.dll' },
+              @{ Manifest = "$root\Shim\carriers\levilamina\hosihikari.json"; Archive = 'hosihikari-levilamina-windows-x64.sei'; Prefix = 'mods/hosihikari';   Shim = 'Hosihikari.Binding.LeviLamina.Shim.dll' },
+              @{ Manifest = "$root\Shim\carriers\selfhosted-windows\hosihikari.json"; Archive = 'hosihikari-selfhosted-windows-x64.sei'; Prefix = 'plugins/hosihikari'; Shim = 'Hosihikari.Binding.Bedrock.Shim.dll' })) {
             $declared = (Get-Content $variant.Manifest -Raw | ConvertFrom-Json).carrier |
               ForEach-Object { @($_.sharedAssemblies) + @($_.components.assembly) + @($_.bootstrap.assembly) } |
               Where-Object { $_ } | Select-Object -Unique
@@ -526,7 +526,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: windows-assets
-          path: out/*.zip
+          path: out/*.sei
 
   linux-assets:
     name: Linux 发布附件
@@ -585,12 +585,12 @@ jobs:
           sei hosihikari-hosting-endstone linux-x64 "$root/stage-endstone-linux/sei.json"
 
           mkdir -p "$root/out"
-          (cd "$root/stage-endstone-linux" && zip -qr "$root/out/hosihikari-endstone-linux-x64.zip" plugins/hosihikari.so plugins/hosihikari/hosihikari.json plugins/libnethost.so sei.json)
+          (cd "$root/stage-endstone-linux" && tar -czf "$root/out/hosihikari-endstone-linux-x64.sei" plugins/hosihikari.so plugins/hosihikari/hosihikari.json plugins/libnethost.so sei.json)
 
-          unzip -l "$root/out/hosihikari-endstone-linux-x64.zip" | grep -q 'plugins/hosihikari.so'
-          unzip -l "$root/out/hosihikari-endstone-linux-x64.zip" | grep -q 'plugins/hosihikari/hosihikari.json'
-          unzip -l "$root/out/hosihikari-endstone-linux-x64.zip" | grep -q 'plugins/libnethost.so'
-          unzip -l "$root/out/hosihikari-endstone-linux-x64.zip" | grep -q 'sei.json'
+          tar -tzf "$root/out/hosihikari-endstone-linux-x64.sei" | grep -q 'plugins/hosihikari.so'
+          tar -tzf "$root/out/hosihikari-endstone-linux-x64.sei" | grep -q 'plugins/hosihikari/hosihikari.json'
+          tar -tzf "$root/out/hosihikari-endstone-linux-x64.sei" | grep -q 'plugins/libnethost.so'
+          tar -tzf "$root/out/hosihikari-endstone-linux-x64.sei" | grep -q 'sei.json'
 
           ls -l "$root/out"
 
@@ -605,7 +605,7 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           "$root/Shim/carriers/selfhosted-linux/deploy.sh" "$root/stage-selfhosted-linux" shim-only "$version"
 
-          # 启动器要 0755；modes 同时写进 zip 根的 sei.json 与索引条目，两边交叉校验。
+          # 启动器要 0755；modes 同时写进包根的 sei.json 与索引条目，两边交叉校验。
           jq -n --arg version "$version" '{
             schemaVersion: 3,
             name: "hosihikari-hosting",
@@ -626,19 +626,19 @@ jobs:
           }' > "$root/stage-selfhosted-linux/sei.json"
 
           mkdir -p "$root/out"
-          (cd "$root/stage-selfhosted-linux" && zip -qr "$root/out/hosihikari-selfhosted-linux-x64.zip" hosihikari-server plugins/hosihikari sei.json)
+          (cd "$root/stage-selfhosted-linux" && tar -czf "$root/out/hosihikari-selfhosted-linux-x64.sei" hosihikari-server plugins/hosihikari sei.json)
 
-          unzip -l "$root/out/hosihikari-selfhosted-linux-x64.zip" | grep -q 'hosihikari-server'
-          unzip -l "$root/out/hosihikari-selfhosted-linux-x64.zip" | grep -q 'sei.json'
-          unzip -l "$root/out/hosihikari-selfhosted-linux-x64.zip" | grep -q 'plugins/hosihikari/libhosihikari.so'
-          unzip -l "$root/out/hosihikari-selfhosted-linux-x64.zip" | grep -q 'plugins/hosihikari/hosihikari.json'
+          tar -tzf "$root/out/hosihikari-selfhosted-linux-x64.sei" | grep -q 'hosihikari-server'
+          tar -tzf "$root/out/hosihikari-selfhosted-linux-x64.sei" | grep -q 'sei.json'
+          tar -tzf "$root/out/hosihikari-selfhosted-linux-x64.sei" | grep -q 'plugins/hosihikari/libhosihikari.so'
+          tar -tzf "$root/out/hosihikari-selfhosted-linux-x64.sei" | grep -q 'plugins/hosihikari/hosihikari.json'
 
           ls -l "$root/out"
 
       - uses: actions/upload-artifact@v7
         with:
           name: linux-assets
-          path: out/*.zip
+          path: out/*.sei
 
   release:
     name: 发 release
@@ -659,7 +659,7 @@ jobs:
         run: |
           # workspace 根不是 git 仓库（几份 checkout 各在自己的子目录里），
           # 所以仓库要显式给：否则 --generate-notes 找不到上下文。
-          gh release create "${{ github.ref_name }}" out/*.zip \
+          gh release create "${{ github.ref_name }}" out/*.sei \
             --repo "${{ github.repository }}" \
             --title "${{ github.ref_name }}" --generate-notes
 
@@ -688,17 +688,17 @@ jobs:
 
           # 索引只允许一个依赖范围，并与每个附件的 sei.json 严格比对；取附件里的
           # 实际值，出现分歧立即失败，免得再发一个混合范围的版本。
-          deps=$(for z in out/*.zip; do unzip -p "$z" sei.json 2>/dev/null | jq -r '.dependencies[0].version // empty'; done | sort -u)
+          deps=$(for z in out/*.sei; do tar -xOzf "$z" sei.json 2>/dev/null | jq -r '.dependencies[0].version // empty'; done | sort -u)
           [ "$(printf '%s\n' "$deps" | grep -c .)" = "1" ] || { echo "::error::附件依赖范围不一致：$deps"; exit 1; }
           core_range="$deps"
 
           artifact() {
             local asset="$1" carrier="$2" rid="$3" modes="${4:-}"
-            local file="out/hosihikari-$asset.zip"
+            local file="out/hosihikari-$asset.sei"
             local sha size
             sha=$(sha256sum "$file" | cut -d' ' -f1)
             size=$(wc -c < "$file")
-            jq -n --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/hosihikari-$asset.zip" \
+            jq -n --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/hosihikari-$asset.sei" \
                   --arg sha "$sha" --argjson size "$size" \
                   --arg carrier "$carrier" --arg rid "$rid" --arg modes "$modes" \
                   '{ rid: $rid, dependencies: [], prerequisites: [{ name: $carrier, version: "*" }],
