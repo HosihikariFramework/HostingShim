@@ -113,9 +113,10 @@ the variable so the leg cannot silently disappear.
 - Carrier native code builds as C++23. LeviLamina headers already use `std::to_underlying`; keep the
   CMake and xmake standards aligned. The self-hosted Windows launcher is a NativeAOT .NET project
   published by `build.bat` next to the shim.
-- Release archives contain native files plus the carrier manifest (`hosihikari.json`). The managed
-  core comes from the PluginManager release archive; carrier components and the service configurator
-  are declared in the manifest and ship with the carrier.
+- Release archives are tar+gzip files with the `.sei` extension and contain native files plus the
+  carrier manifest (`hosihikari.json`). The managed core comes from the PluginManager release
+  archive; carrier components and the service configurator are declared in the manifest and ship
+  with the carrier.
 - The Windows Endstone, LeviLamina and self-hosted archives also carry the projection payload: the
   managed shared layer, the carrier components, the service configurator, the binding shim and, on
   self-hosted, the operator command component, built in `release.yml` from the commits pinned in

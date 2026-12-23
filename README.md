@@ -195,22 +195,23 @@ delivery/enable/disable/unload/reload pass remains local via `smoke.ps1`.
 
 ## Distribution
 
-Tagging `v*` builds five native archives and attaches them to one GitHub release. Every archive
-extracts at the **server root**; the managed core comes from the
+Tagging `v*` builds five native tar+gzip archives with the `.sei` extension and attaches them to
+one GitHub release. Every archive extracts at the **server root**; the managed core comes from the
 [Core release](https://github.com/HosihikariFramework/PluginManager/releases), which is a separate
 download:
 
 | Asset | What it installs |
 |---|---|
-| `hosihikari-selfhosted-linux-x64.zip` | Self-hosted Linux: `hosihikari-server` at the server root and the native shim into `plugins/hosihikari/`; run `chmod +x hosihikari-server` after extracting |
-| `hosihikari-levilamina-windows-x64.zip` | LeviLamina: the native carrier into `mods/hosihikari/`; install LeviLamina and the Core archive alongside it |
-| `hosihikari-endstone-windows-x64.zip` | Endstone Windows: `plugins/hosihikari.dll` and `nethost.dll` at the server root |
-| `hosihikari-endstone-linux-x64.zip` | Endstone Linux: `plugins/hosihikari.so` and `plugins/libnethost.so` |
-| `hosihikari-selfhosted-windows-x64.zip` | Self-hosted Windows: `hosihikari-server.exe` at the server root and the native shim into `plugins/hosihikari/`; start the server through the launcher |
+| `hosihikari-selfhosted-linux-x64.sei` | Self-hosted Linux: `hosihikari-server` at the server root and the native shim into `plugins/hosihikari/`; run `chmod +x hosihikari-server` after extracting |
+| `hosihikari-levilamina-windows-x64.sei` | LeviLamina: the native carrier into `mods/hosihikari/`; install LeviLamina and the Core archive alongside it |
+| `hosihikari-endstone-windows-x64.sei` | Endstone Windows: `plugins/hosihikari.dll` and `nethost.dll` at the server root |
+| `hosihikari-endstone-linux-x64.sei` | Endstone Linux: `plugins/hosihikari.so` and `plugins/libnethost.so` |
+| `hosihikari-selfhosted-windows-x64.sei` | Self-hosted Windows: `hosihikari-server.exe` at the server root and the native shim into `plugins/hosihikari/`; start the server through the launcher |
 
-Every carrier also needs `hosihikari-core-<version>.zip` from the
+Every carrier also needs `hosihikari-core-<version>.sei` from the
 [Core releases](https://github.com/HosihikariFramework/PluginManager/releases). Extract the carrier
-and core archives into the same server root; they write different files under
+and core archives (`tar -xzf <archive>.sei -C <server root>`) into the same server root; they write
+different files under
 `plugins/hosihikari/` and are meant to be merged. The native shim checks the hosting-contract
 version before it starts the runtime, so pick a core release from the compatibility line listed in
 the release notes. A tag and a matching release are required before any of this can be installed.

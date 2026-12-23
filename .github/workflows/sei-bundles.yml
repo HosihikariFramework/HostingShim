@@ -44,10 +44,10 @@ jobs:
                 layout: "root"
               }
             }' > "$work/sei.json"
-            (cd "$work" && zip -q "$GITHUB_WORKSPACE/out/$name-$VERSION.zip" sei.json)
+            (cd "$work" && tar -czf "$GITHUB_WORKSPACE/out/$name-$VERSION.sei" sei.json)
             rm -rf "$work"
           done
-          unzip -l "out/hosihikari-hosting-levilamina-$VERSION.zip"
+          tar -tzf "out/hosihikari-hosting-levilamina-$VERSION.sei"
 
       - name: 发 release
         env:
@@ -55,7 +55,7 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          gh release create "sei-bundles-v$VERSION" out/*.zip \
+          gh release create "sei-bundles-v$VERSION" out/*.sei \
             --repo "${{ github.repository }}" \
             --title "sei bundles v$VERSION" \
             --notes "Carrier bundle seis for hosihikari-hosting. One sei per carrier."
@@ -82,11 +82,11 @@ jobs:
               continue
             fi
 
-            asset="out/$name-$VERSION.zip"
+            asset="out/$name-$VERSION.sei"
             sha=$(sha256sum "$asset" | cut -d' ' -f1)
             size=$(wc -c < "$asset")
             entry=$(jq -n --arg name "$name" --arg version "$VERSION" --arg url \
-              "https://github.com/$GITHUB_REPOSITORY/releases/download/sei-bundles-v$VERSION/$name-$VERSION.zip" \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/sei-bundles-v$VERSION/$name-$VERSION.sei" \
               --arg sha "$sha" --argjson size "$size" --arg range "[$VERSION,3.0.0)" '{
                 version: $version,
                 dependencies: [{ name: "hosihikari-hosting", version: $range }],
