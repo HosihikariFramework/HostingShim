@@ -14,7 +14,7 @@
 | | |
 |---|---|
 | `common/` | 启动序列 —— **载体无关**，各载体的目标都编这一段 |
-| `carriers/` | 各载体的目标：`levilamina/`（xmake）、`endstone/`（CMake，Windows 与 Linux）、`selfhosted-linux/`（CMake）与 `selfhosted-windows/`（CMake 垫片加 NativeAOT 启动器） |
+| `carriers/` | 各载体的目标：`levilamina/`（xmake）、`endstone/`（CMake，Windows 与 Linux）、`selfhosted-linux/`（CMake）与 `selfhosted-windows/`（CMake 垫片加 NativeAOT 启动器），另有 `selfhosted-management/`（自持态操作员命令与载荷构建）与 `selfhosted-fixtures/`（冒烟夹具插件） |
 | `verify/` | 证明「原生 → 托管」这一跳的验证程序与脚手架 |
 
 nethost 的头文件与静态库**按版本从 NuGet 取**，不随仓带二进制 —— 载体与 `verify/` 两处构建各自下载。
@@ -30,7 +30,8 @@ carriers\levilamina\deploy.bat <服务端根目录>
 
 `build.bat` 自己用 `vswhere` 找 vcvars、接上 clang-cl；出网要走代理的网络请先设好 `https_proxy`
 （脚本不替你设）。产物与清单由上游的 `@levibuildscript/modpacker` 落到 `bin/hosihikari/`，
-`deploy.bat` 再把它与插件管理器、nethost.dll 一起铺进 `plugins/hosihikari/`。
+`deploy.bat` 再把它们、`nethost.dll` 与插件管理器（`shim-only` 除外）一起铺进 `mods/hosihikari/`；
+Release 安装把核心归档留在 `plugins/hosihikari/`，同目录没有核心时载体回退到那里。
 
 真机的一条龙 —— 起服、依次打 `show`/`disable`/`enable`/`unload`/`load`、再断言日志：
 
@@ -49,8 +50,8 @@ powershell -File carriers\endstone\smoke.ps1 -ServerRoot <Endstone 服务端根�
 ```
 
 它铺加载器包与两个 Node 插件，依次打 `plugins` / `endstone:disable` / `endstone:enable` /
-`stop`，断言插件写出的文件、崩溃故障与载体的移除告警。CLI 默认找
-`%TEMP%\endstone-venv\Scripts\endstone.exe`，也可以用 `ENDSTONE_EXE` 指。
+`stop`，断言插件写出的文件、崩溃故障与载体的移除告警。CLI 先看 `ENDSTONE_EXE`，再找
+`%TEMP%\endstone-venv\Scripts\endstone.exe`，最后看 PATH。
 
 只验载体本身的一条短路径，对着已经解压好的 Release 附件跑，不铺加载器与插件：
 
@@ -80,7 +81,7 @@ bash carriers/endstone/deploy.sh <bedrock_server 所在目录>
 endstone -s <bedrock_server 所在目录>
 ```
 
-`build.sh` 需要 CMake 与 C++23 编译器；SDK 与 nlohmann/json 由 CMake 浅克隆，nethost 从 nuget.org 取。
+`build.sh` 需要 CMake 与 C++23 编译器（Linux 上要 Clang 与 libc++，因为 SDK 强制 `-stdlib=libc++`）；SDK 与 nlohmann/json 由 CMake 浅克隆，nethost 从 nuget.org 取。
 `deploy.sh` 铺插件、`libnethost.so` 与插件管理器；插件带 `$ORIGIN`，所以 `libnethost.so` 放在它旁边。
 
 与 LeviLamina 那套的三处结构差异，都是父级的形状决定的：
@@ -163,12 +164,15 @@ cmake --build build --config Release
   纯头文件的 INTERFACE 库，只编我们自己的代码。
 - **`carriers/selfhosted-linux/`** 在 `ubuntu-latest` 上构建与装配；`verify-live` 的 `selfhosted`
   输入用预加载垫片起 BDS。
-- **`carriers/selfhosted-windows/`** 随发布任务在 `windows-latest` 上编出来；真机路径由本地
-  `smoke.ps1` 对一台 1.21.3 服务端跑。
+- **`carriers/selfhosted-windows/`** 每次 push 与 PR 都在 `windows-latest` 上构建并装配，发布任务
+  同样会编；`verify-live` 的 `selfhosted_windows` 输入对一台 1.21.3 服务端跑 `smoke.ps1`。
+- **`format`、`smoke-negative`（Linux 与 Windows）、`pins` 与 `payload`** 在每次 push 与 PR 上把关
+  格式、冒烟脚本拒绝非零退出、跨仓钉值的存在与新鲜度，以及投影载荷整条循环。
 - **`verify-live`**（手动）下载 BDS，装 Endstone 与 Release 附件，在 Windows 与 Linux 上起服，断言 CLR
   与载体起来、服务端正常停服。
 
-更完整的交付/启停/卸载/重载仍由本地的 `smoke.ps1` 跑，需要一台真服务端。
+更完整的交付/启停/卸载/重载仍由本地的 `smoke*.ps1` 跑，需要一台真服务端；自持态 Windows 的
+`smoke.ps1` 由 `verify-live` 的 `selfhosted_windows` 输入触发。
 
 ## 分发
 
@@ -178,14 +182,15 @@ cmake --build build --config Release
 | 附件 | 装什么 |
 |---|---|
 | `hosihikari-selfhosted-linux-x64.sei` | 自持态 Linux：`hosihikari-server` 放服务端根，原生垫片进 `plugins/hosihikari/`；解压后 `chmod +x hosihikari-server` |
-| `hosihikari-levilamina-windows-x64.sei` | LeviLamina：原生载体进 `plugins/hosihikari/`；同时安装 LeviLamina 与 Core 归档 |
-| `hosihikari-endstone-windows-x64.sei` | Endstone Windows：`plugins/hosihikari.dll` 与根目录 `nethost.dll` |
-| `hosihikari-endstone-linux-x64.sei` | Endstone Linux：`plugins/hosihikari.so` 与 `plugins/libnethost.so` |
+| `hosihikari-levilamina-windows-x64.sei` | LeviLamina：原生载体进 `mods/hosihikari/`；同时安装 LeviLamina 与 Core 归档 |
+| `hosihikari-endstone-windows-x64.sei` | Endstone Windows：`plugins/hosihikari.dll`、`plugins/hosihikari/`（清单与投影载荷）与根目录 `nethost.dll` |
+| `hosihikari-endstone-linux-x64.sei` | Endstone Linux：`plugins/hosihikari.so`、`plugins/hosihikari/hosihikari.json` 与 `plugins/libnethost.so` |
 | `hosihikari-selfhosted-windows-x64.sei` | 自持态 Windows：`hosihikari-server.exe` 放服务端根，原生垫片进 `plugins/hosihikari/`；用启动器启动服务端 |
 
 每个载体还要从 [Core 的 Release](https://github.com/HosihikariFramework/PluginManager/releases)
 下载 `hosihikari-core-<版本>.sei`。把载体与核心归档（`tar -xzf <归档>.sei -C <服务端根目录>`）解压到同一个服务端根目录；两者写
-`plugins/hosihikari/` 下的不同文件，按文件合并。原生垫片启动前会检查入口契约版本，所以选核心版本时
+不同文件、按文件合并（LeviLamina 载体写 `mods/hosihikari/`，核心归档写 `plugins/hosihikari/`）。每个归档根部另有
+一个 `sei.json`（分发元数据）。原生垫片在初始化运行时之后、调托管入口之前检查入口契约版本，所以选核心版本时
 要对齐发布说明里的兼容线。**要先有标签与对应的 release 才装得了。**
 
 源码部署可以改用 `deploy.bat` / `deploy.sh` 配同级插件管理器检出；发布归档就是用它们在 `shim-only`

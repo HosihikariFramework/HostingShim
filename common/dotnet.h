@@ -54,7 +54,7 @@ struct StartArgs
     void*       host;
 };
 
-/// 按契约 2 调托管启动入口：参数块就是上面的结构。
+/// 按契约 4 调托管启动入口：参数块就是上面的结构。
 inline int InvokeStart(component_entry_point_fn entry, const char* carrierDirectory, void* host)
 {
     StartArgs args{carrierDirectory, host};

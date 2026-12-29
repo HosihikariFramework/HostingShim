@@ -1,7 +1,8 @@
 # AGENTS.md
 
 Native hosting layer for the Hosihikari Framework: locate hostfxr, start the CLR inside BDS, hand
-control to the managed core, and provide the LeviLamina, Endstone, and self-hosted Linux carriers.
+control to the managed core, and provide the LeviLamina, Endstone, self-hosted Linux, and
+self-hosted Windows carriers.
 
 ## Repository map
 
@@ -11,7 +12,7 @@ control to the managed core, and provide the LeviLamina, Endstone, and self-host
 - `carriers/selfhosted-linux/` — CMake carrier and launcher for the self-hosted Linux server.
 - `carriers/selfhosted-windows/` — CMake shim and the NativeAOT injecting launcher for the self-hosted Windows server.
 - `carriers/selfhosted-management/` — managed component with the self-hosted operator command (`hosihikari`), and `build-payload.ps1`, which builds the Windows self-hosted payload (Bedrock adapter, extension contracts, component and Bedrock shim).
-- `carriers/selfhosted-fixtures/` — the `alpha` and `beta` fixture plugins the self-hosted smoke stages.
+- `carriers/selfhosted-fixtures/` — the fixture plugins the self-hosted smokes stage (`alpha`, `beta`, `ui-probe`, `event-probe`, `async-hook-probe`).
 - `verify/` — host-glue, host DLL, and injector checks for the native to managed hop.
 
 ## Build and verify
@@ -31,8 +32,10 @@ bash carriers/selfhosted-linux/build.sh
 bash carriers/endstone/smoke.sh <server root>
 ```
 
-CI also runs `verify-live` and `verify-providers`. Live tests need a server root and the released
-archives; they are manual workflows.
+CI also has the manual `verify-live` and `verify-providers` workflows: the former downloads BDS and
+the released archives (or builds from the checkout with its `source` input) and runs the live
+smokes; the latter installs the released archives (and runs the Seiko install path) and checks the
+loader layout. The local smokes need a server root.
 
 `carriers\levilamina\smoke-delivery.ps1` covers what `smoke-live.ps1` cannot: the latter only
 proves registration and shutdown, while this one drives a real client in and asserts the player
@@ -43,9 +46,7 @@ It needs `online-mode=false` and `allow-list=false` in the server root, and a
 lives in `carriers/levilamina/delivery-probe/` and ships two manifests, `manifest.json` for
 LeviLamina (routed by `type`) and `hosihikari.json` for the framework. Subscriptions made in
 `OnLoad` are dropped until the scope opens at enable time, so the script waits for the probe to
-report `ENABLED` before connecting anyone. The root's `bedrock_runtime_data` has to match the
-`bedrockdata` version `xmake.lua` pins: a stale one is missing symbols the header exports, and a
-delay-load miss there escapes as an uncatchable SEH that kills the server mid-command.
+report `ENABLED` before connecting anyone.
 The same smoke covers the flag projection (`probe-flagged` runs from the player and not from
 `execute as`) and post-dispose dispatch (`probe-gone` answers `unregistered`).
 The UI adapter rides it too: the probe shows an element-bearing form and re-sends it with
@@ -60,10 +61,10 @@ log the element order, exactly one update, and a dead handle inside every callba
 client through join, chat write-back, cancel-silence, leave and the same element/message/modal/
 cancel chain, then requires a clean stop. The enable order here is inverted: the event publisher
 attaches its listeners in the carrier's own enable, which may run after the probe's, so the probe
-polls `EventExtension.IsAvailable` on the scheduler and the script gates the client on
-`EVENTS-READY`, not `ENABLED`; it polls `CommandExtension.IsAvailable` the same way and the
-script additionally gates every command on `COMMANDS-READY`, and polls
-`HookExtension.IsAvailable` for `HOOK-READY`. After the command legs the driver runs
+polls `EventExtension.IsAvailable` on the scheduler, `CommandExtension.IsAvailable` the same way,
+and `HookExtension.IsAvailable` for `HOOK-READY`. The driver gates on `EVENTS-READY` and
+`HOOK-READY`; the script waits for `ENABLED` plus all three readiness markers before connecting
+the client. After the command legs the driver runs
 `probe-hook`, `probe-hook-stats` and `probe-hook-stop`: the probe installs High(100)/Low(300)
 detours on a Windows VirtualAlloc fixture page (`mov eax,7; 7 nops; ret`) and asserts chain
 order `high,low`, the transformed result 120 (7 -> +5 -> x10), refusal of data/null targets
@@ -88,8 +89,9 @@ are prerequisites.
 `carriers\selfhosted-linux\smoke.sh` and `carriers\selfhosted-windows\smoke.ps1` start the real
 server through the launcher and stop it via stdin. The Windows script also drives the operator
 command end to end (`list`, disable/enable round trip, dependent-blocked and loader-pinned unload,
-reload, unload/load, unknown name and verb, and one `execute as` run); it needs `alpha` and `beta`
-staged under `plugins/`, and exercises a loader package when one is present. Its UI legs need
+reload, unload/load, unknown name and verb, and one `execute as` run); it needs `alpha`, `beta`,
+`async-hook-probe` and `event-probe` staged under `plugins/`, and exercises a loader package when
+one is present. Its UI legs need
 `HOSIHIKARI_BOT_MODULES` (bedrock-protocol), the `ui-probe` fixture staged, and
 `online-mode=false` plus `allow-list=false`; without the variable they print `SKIP ui`. The bot
 drives `ui form|message|modal|cancel <mark>` over `command_request`, after one console leg that
@@ -150,7 +152,7 @@ the variable so the leg cannot silently disappear.
 - The managed core's file names, entry type, plugin entry table and the two callback blocks
   (`LogSink`, `RemovalSink`) live only in `common/dotnet.h`; carrier shims use them instead of
   declaring their own copies.
-- The LeviLamina carrier loads operator messages from `plugins/hosihikari/lang/*.json` through
+- The LeviLamina carrier loads operator messages from `mods/hosihikari/lang/*.json` through
   `ll::i18n`; `deploy.bat` and the release archive must carry all six catalogs.
 - Do not commit build trees, downloaded SDKs, or server roots.
 - Public default branches are protected. Work on a branch, open a pull request, and squash merge.

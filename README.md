@@ -16,7 +16,7 @@ APIs; that side is **BindingShim**, produced outside this repository (FX-0021).
 | | |
 |---|---|
 | `common/` | The startup sequence — **carrier-independent**; every carrier target compiles this same code |
-| `carriers/` | The carrier targets: `levilamina/` (xmake), `endstone/` (CMake, Windows and Linux), `selfhosted-linux/` (CMake), and `selfhosted-windows/` (CMake shim plus a NativeAOT launcher) |
+| `carriers/` | The carrier targets: `levilamina/` (xmake), `endstone/` (CMake, Windows and Linux), `selfhosted-linux/` (CMake), and `selfhosted-windows/` (CMake shim plus a NativeAOT launcher), plus `selfhosted-management/` (self-hosted operator command and payload builder) and `selfhosted-fixtures/` (live-smoke fixture plugins) |
 | `verify/` | Programs and scaffolding that prove the native → managed hop |
 
 nethost headers and libraries are **fetched by version from NuGet**, never committed — both the
@@ -34,7 +34,8 @@ carriers\levilamina\deploy.bat <server root>
 `build.bat` finds vcvars through `vswhere` and puts clang-cl on the path. On networks that need a
 proxy, set `https_proxy` first — the script leaves that to the caller. The artifact and its manifest
 are placed in `bin/hosihikari/` by the upstream `@levibuildscript/modpacker` rule; `deploy.bat` then
-copies them and `nethost.dll` into `mods/hosihikari/`; the managed core stays in `plugins/hosihikari/`.
+copies them, `nethost.dll` and the managed core (unless `shim-only`) into `mods/hosihikari/`; a
+release install leaves the core archive in `plugins/hosihikari/`, which the carrier falls back to.
 
 A full live pass — start the server, drive `show`/`disable`/`enable`/`unload`/`load`, then check the
 log:
@@ -57,8 +58,8 @@ powershell -File carriers\endstone\smoke.ps1 -ServerRoot <Endstone server root>
 
 It stages the loader package and two Node plugins, drives `plugins` / `endstone:disable` /
 `endstone:enable` / `stop`, and checks the plugin files, the crash fault and the carrier's removal
-warning. The CLI is looked up at `%TEMP%\endstone-venv\Scripts\endstone.exe`, then `ENDSTONE_EXE`,
-then PATH.
+warning. The CLI is taken from `ENDSTONE_EXE`, then looked up at
+`%TEMP%\endstone-venv\Scripts\endstone.exe`, then on PATH.
 
 A shorter carrier-only pass runs against an already installed release archive, without staging
 loaders or plugins:
@@ -89,8 +90,9 @@ bash carriers/endstone/deploy.sh <folder containing bedrock_server>
 endstone -s <folder containing bedrock_server>
 ```
 
-`build.sh` needs CMake and a C++23 compiler; the SDK and nlohmann/json are shallow-cloned by CMake,
-and nethost is fetched from nuget.org. `deploy.sh` copies the plugin, `libnethost.so` and the
+`build.sh` needs CMake and a C++23 compiler (Clang and libc++ on Linux, because the SDK forces
+`-stdlib=libc++`); the SDK and nlohmann/json are shallow-cloned by CMake, and nethost is fetched
+from nuget.org. `deploy.sh` copies the plugin, `libnethost.so` and the
 managed core; the plugin is linked with `$ORIGIN`, so `libnethost.so` sits beside it.
 
 Three structural differences from the LeviLamina carrier, all dictated by the parent:
@@ -185,13 +187,18 @@ suspended `bedrock_server.exe` and calls that export.
   SDK is a header-only interface library, so only our own code is compiled.
 - **`carriers/selfhosted-linux/`** builds and deploys on `ubuntu-latest`; `verify-live` with the
   `selfhosted` input starts BDS through the preloaded shim.
-- **`carriers/selfhosted-windows/`** builds on `windows-latest` as part of the release job; the
-  live pass is the local `smoke.ps1` against a 1.21.3 server root.
+- **`carriers/selfhosted-windows/`** builds and stages on `windows-latest` on every push and pull
+  request, and in the release job; `verify-live` with the `selfhosted_windows` input runs `smoke.ps1`
+  against a 1.21.3 server root.
+- **`format`, `smoke-negative` (Linux and Windows), `pins` and `payload`** guard formatting, the
+  smoke scripts' rejection of nonzero exits, cross-repo pin existence and freshness, and the
+  projection payload loop on every push and pull request.
 - **`verify-live`** (manual) downloads BDS, installs Endstone and the released archives, starts
   the server on Windows and Linux, and checks that the CLR and carrier come up and the server stops.
 
-Live carrier behaviour is covered by the manual `verify-live` workflow. The fuller
-delivery/enable/disable/unload/reload pass remains local via `smoke.ps1`.
+Live carrier behaviour is covered by the manual `verify-live` workflow, which also runs the
+self-hosted Windows `smoke.ps1`; the LeviLamina and Endstone delivery/enable/disable/unload/reload
+passes remain local via their `smoke*.ps1` scripts.
 
 ## Distribution
 
@@ -204,17 +211,18 @@ download:
 |---|---|
 | `hosihikari-selfhosted-linux-x64.sei` | Self-hosted Linux: `hosihikari-server` at the server root and the native shim into `plugins/hosihikari/`; run `chmod +x hosihikari-server` after extracting |
 | `hosihikari-levilamina-windows-x64.sei` | LeviLamina: the native carrier into `mods/hosihikari/`; install LeviLamina and the Core archive alongside it |
-| `hosihikari-endstone-windows-x64.sei` | Endstone Windows: `plugins/hosihikari.dll` and `nethost.dll` at the server root |
-| `hosihikari-endstone-linux-x64.sei` | Endstone Linux: `plugins/hosihikari.so` and `plugins/libnethost.so` |
+| `hosihikari-endstone-windows-x64.sei` | Endstone Windows: `plugins/hosihikari.dll`, `plugins/hosihikari/` (manifest and projection payload) and `nethost.dll` at the server root |
+| `hosihikari-endstone-linux-x64.sei` | Endstone Linux: `plugins/hosihikari.so`, `plugins/hosihikari/hosihikari.json` and `plugins/libnethost.so` |
 | `hosihikari-selfhosted-windows-x64.sei` | Self-hosted Windows: `hosihikari-server.exe` at the server root and the native shim into `plugins/hosihikari/`; start the server through the launcher |
 
 Every carrier also needs `hosihikari-core-<version>.sei` from the
 [Core releases](https://github.com/HosihikariFramework/PluginManager/releases). Extract the carrier
 and core archives (`tar -xzf <archive>.sei -C <server root>`) into the same server root; they write
-different files under
-`plugins/hosihikari/` and are meant to be merged. The native shim checks the hosting-contract
-version before it starts the runtime, so pick a core release from the compatibility line listed in
-the release notes. A tag and a matching release are required before any of this can be installed.
+different files and are meant to be merged (the LeviLamina carrier writes `mods/hosihikari/`, the
+core archive `plugins/hosihikari/`). Every archive also carries a root `sei.json` (distribution
+metadata). The native shim checks the hosting-contract version after initialising the runtime,
+before it calls the managed entry, so pick a core release from the compatibility line listed in the
+release notes. A tag and a matching release are required before any of this can be installed.
 
 Source deployments can use `deploy.bat` / `deploy.sh` with a sibling core checkout instead; the
 release archives are assembled with the same scripts in `shim-only` mode.
