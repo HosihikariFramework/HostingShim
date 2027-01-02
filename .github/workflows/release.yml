@@ -12,7 +12,7 @@ permissions:
 # 投影载荷（FX-0028）的跨仓提交钉在这里：载体归档里的托管共享层、载体组件
 # 与绑定垫片全部按这些提交构建。升版时与 Capabilities 的 verify.yml 成对改。
 env:
-  CAPABILITIES_REF: 4a4050c5bc8f42c79d5b95fa518663096b29b44b
+  CAPABILITIES_REF: 1c3302c0e7ab549d3494ce667c9d949392fd450b
   BINDING_BEDROCK_REF: 0ac9ff01a346ea34c9b65b9eaabddba13ee83c25
   BINDING_IDIOMATIC_REF: 8783b81ceea9328571db48122c480e2942e15d17
   BINDING_ABI_REF: a8777c568e8ce3fa8b81d0dee34356041e05bba4
